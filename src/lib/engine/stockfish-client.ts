@@ -31,18 +31,16 @@ import { PvCollector, isBestMove, isReadyOk, isUciOk, parseBestMove, type PvLine
 
 /**
  * Handshake budget per build. The timer starts when `new Worker()` is called and must
- * cover the entire cold-load path: wasm fetch + WebAssembly.instantiate + UCI handshake.
+ * cover the cold-load path: wasm fetch + WebAssembly.instantiate + UCI handshake.
  *
- * sf18: 7.3 MB wasm at 50 KB/s = ~150 s; 120 s is a practical ceiling that still lets
- *       the sf18→sf11 downgrade happen before a user gives up. Cold measured at ~350 ms warm.
- * sf11: 3.7 MB total (JS + wasm). Cold measured at ~108 ms warm; 30 s is generous.
- *
- * The exported scalar is the larger value and is kept for backwards-compat / tests.
+ * sf18: 7.3 MB wasm (~5.6 MB compressed). Fast connections finish in <5s; capping at 15s
+ *       prevents slow connections (~70 KB/s) from stalling 2 minutes before falling back to sf11.
+ * sf11: 1.4 MB wasm / 3.7 MB total. Measured ~11.6s even over slower links; 45s is generous.
  */
-export const ENGINE_INIT_TIMEOUT_MS = 120_000; // sf18 ceiling (was 20_000 — too short for slow connections)
+export const ENGINE_INIT_TIMEOUT_MS = 15_000;
 const ENGINE_INIT_TIMEOUT_BY_BUILD: Record<EngineBuild, number> = {
-  sf18: 120_000,
-  sf11: 30_000,
+  sf18: ENGINE_INIT_TIMEOUT_MS,
+  sf11: 45_000,
 };
 const INIT_READY_TIMEOUT_MS = 30_000;
 const READY_TIMEOUT_MS = 10_000;

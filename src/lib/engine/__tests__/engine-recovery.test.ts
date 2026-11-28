@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ENGINE_INIT_TIMEOUT_MS,
   StockfishEngine,
   disposeSharedEngine,
 } from "../stockfish-client";
@@ -19,7 +20,7 @@ type ErrorHandler = (() => void) | null;
 class ControlledWorker {
   static instances: ControlledWorker[] = [];
   static constructError: Error | null = null;
-  static modeByUrl: Record<string, "ok" | "fail-init" | "fail-after-uciok"> = {};
+  static modeByUrl: Record<string, "ok" | "fail-init" | "hang-init" | "fail-after-uciok"> = {};
 
   onmessage: WorkerHandler = null;
   onerror: ErrorHandler = null;
@@ -44,6 +45,9 @@ class ControlledWorker {
       if (data === "uci") {
         if (mode === "fail-init") {
           this.onerror?.();
+          return;
+        }
+        if (mode === "hang-init") {
           return;
         }
         this.emit("uciok");
@@ -200,5 +204,26 @@ describe("StockfishEngine crash & retry recovery", () => {
     await vi.waitFor(() => {
       expect(current.getStatus()).toBe("ready");
     });
+  });
+
+  it("fails over from slow-downloading sf18 to sf11 within 15s instead of hanging 2 minutes", async () => {
+    vi.useFakeTimers();
+    try {
+      ControlledWorker.modeByUrl["/stockfish/sf18/stockfish-18-lite-single.js"] = "hang-init";
+      ControlledWorker.modeByUrl["/stockfish/sf11/stockfish.js"] = "ok";
+
+      const sf18 = acquirePreferredEngine();
+      const bootPromise = bootEngineWithFallback(sf18);
+
+      await vi.advanceTimersByTimeAsync(ENGINE_INIT_TIMEOUT_MS + 10);
+      await bootPromise;
+
+      const current = acquirePreferredEngine();
+      expect(current.build).toBe("sf11");
+      expect(current.getStatus()).toBe("ready");
+      expect(getEngineFallbackStateForTest().sf18Failed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

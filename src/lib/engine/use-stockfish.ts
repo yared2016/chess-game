@@ -162,7 +162,8 @@ export function useStockfish(enabled: boolean): UseStockfish {
     let detach: (() => void) | null = null;
     const attach = (engine: StockfishEngine) => {
       engineRef.current = engine;
-      publish(engine.getStatus());
+      const initialStatus = engine.getStatus();
+      publish(engine.build === "sf11" && sf18Failed && initialStatus === "idle" ? "loading" : initialStatus);
       useUiStore.getState().setEngineBuild(engine.build);
 
       const lastProgress = engine.getProgress();
