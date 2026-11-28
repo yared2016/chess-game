@@ -7,7 +7,6 @@ import { NavLinks, NAV_LINKS, PUBLIC_NAV_LINKS } from "@/components/nav/nav-link
 import { buttonVariants } from "@/components/ui/button";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
-  ShieldCheck,
   User,
   Wallet,
   Settings,
@@ -41,27 +40,32 @@ function useProfileHref() {
 
 export function AuthNavLinks() {
   const { isLoaded, isSignedIn } = useAuth();
-  const { user } = useUser();
   const { isAuthenticated } = useConvexAuth();
   const profileHref = useProfileHref();
-  const isAdmin = useQuery(api.admin.isAdmin, isAuthenticated ? {} : "skip");
-
-  const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase();
-  const isActualAdmin =
-    Boolean(isAdmin) || userEmail === "yaredusk@gmail.com" || userEmail === "yaredusk0@gmail.com";
+  const portalSession = useQuery(api.staff.getPortalSession, isAuthenticated ? {} : "skip");
+  const isStaffSession =
+    portalSession?.role === "owner" || portalSession?.role === "staff_admin";
 
   const links = isLoaded && isSignedIn
-    ? [
-        ...(isActualAdmin
-          ? [{ href: "/yyhnan", label: "Owner Dashboard", className: "inline-flex font-black text-amber-400 border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 rounded-lg shadow-xs hover:bg-amber-500/20" }]
-          : []),
-        ...NAV_LINKS.map((link) => ({
-          ...link,
-          className: cn("hidden md:inline-flex", link.className),
-        })),
-        ...(profileHref ? [{ href: profileHref, label: "Profile", className: "hidden md:inline-flex" }] : []),
-        { href: "/wallet", label: "Wallet", className: "hidden md:inline-flex" },
-      ]
+    ? isStaffSession
+      ? [
+          {
+            href: portalSession?.role === "owner" ? "/owner" : "/admin",
+            label: portalSession?.role === "owner" ? "Owner Portal" : "Admin Console",
+            className:
+              portalSession?.role === "owner"
+                ? "inline-flex font-semibold text-amber-500 border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 rounded-lg hover:bg-amber-500/20"
+                : "inline-flex font-semibold text-emerald-500 border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 rounded-lg hover:bg-emerald-500/20",
+          },
+        ]
+      : [
+          ...NAV_LINKS.map((link) => ({
+            ...link,
+            className: cn("hidden md:inline-flex", link.className),
+          })),
+          ...(profileHref ? [{ href: profileHref, label: "Profile", className: "hidden md:inline-flex" }] : []),
+          { href: "/wallet", label: "Wallet", className: "hidden md:inline-flex" },
+        ]
     : PUBLIC_NAV_LINKS;
   return <NavLinks links={links} />;
 }
@@ -69,10 +73,8 @@ export function AuthNavLinks() {
 /** Mobile-exclusive profile and navigation dropdown menu */
 function MobileAccountMenu({
   profileHref,
-  isAdmin,
 }: {
   profileHref: string | null;
-  isAdmin: boolean;
 }) {
   const { user } = useUser();
   const { openUserProfile, signOut } = useClerk();
@@ -314,21 +316,6 @@ function MobileAccountMenu({
               </div>
               <ChevronRight className="size-3.5 text-muted-foreground" />
             </Link>
-
-            {isAdmin && (
-              <Link
-                prefetch={true}
-                href="/yyhnan"
-                onClick={handleNavClick}
-                className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <ShieldCheck className="size-4 text-primary" />
-                  <span>Admin Dashboard</span>
-                </div>
-                <ChevronRight className="size-3.5 text-primary" />
-              </Link>
-            )}
           </div>
 
           {/* Theme Toggle Switch */}
@@ -393,14 +380,11 @@ function MobileAccountMenu({
 
 export function AuthActions() {
   const { isLoaded, isSignedIn } = useAuth();
-  const { user } = useUser();
   const { isAuthenticated } = useConvexAuth();
   const profileHref = useProfileHref();
-  const isAdmin = useQuery(api.admin.isAdmin, isAuthenticated ? {} : "skip");
-
-  const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase();
-  const isActualAdmin =
-    Boolean(isAdmin) || userEmail === "yaredusk@gmail.com" || userEmail === "yaredusk0@gmail.com";
+  const portalSession = useQuery(api.staff.getPortalSession, isAuthenticated ? {} : "skip");
+  const isStaffSession =
+    portalSession?.role === "owner" || portalSession?.role === "staff_admin";
 
   if (!isLoaded) {
     // Preserve layout space with placeholder while loading so logged-in users never
@@ -409,6 +393,14 @@ export function AuthActions() {
   }
 
   if (isSignedIn) {
+    if (isStaffSession) {
+      return (
+        <div className="flex items-center gap-2">
+          <UserButton />
+        </div>
+      );
+    }
+
     return (
       <div className="flex items-center gap-2">
         <FriendsMenu />
@@ -424,15 +416,12 @@ export function AuthActions() {
               <UserButton.Link label="Match History" labelIcon={<History size={16} />} href="/history" />
               <UserButton.Link label="Settings" labelIcon={<Settings size={16} />} href="/settings" />
               <UserButton.Link label="Feedback & Support" labelIcon={<MessageSquarePlus size={16} />} href="/feedback" />
-              {isActualAdmin ? (
-                <UserButton.Link label="Admin Dashboard" labelIcon={<ShieldCheck size={16} />} href="/yyhnan" />
-              ) : null}
             </UserButton.MenuItems>
           </UserButton>
         </div>
 
         {/* Mobile Full Feature Menu */}
-        <MobileAccountMenu profileHref={profileHref} isAdmin={Boolean(isActualAdmin)} />
+        <MobileAccountMenu profileHref={profileHref} />
       </div>
     );
   }
@@ -456,12 +445,28 @@ export function AuthActions() {
 /** Landing-page call to action; same reasoning as `AuthActions`. */
 export function HeroActions() {
   const { isLoaded, isSignedIn } = useAuth();
+  const { isAuthenticated } = useConvexAuth();
+  const portalSession = useQuery(api.staff.getPortalSession, isAuthenticated ? {} : "skip");
 
   if (!isLoaded) {
     return <div aria-hidden className="h-11 w-48" />;
   }
 
   if (isSignedIn) {
+    if (portalSession?.role === "owner") {
+      return (
+        <Link prefetch={true} href="/owner" className={buttonVariants({ size: "lg" })}>
+          Open Owner Portal
+        </Link>
+      );
+    }
+    if (portalSession?.role === "staff_admin") {
+      return (
+        <Link prefetch={true} href="/admin" className={buttonVariants({ size: "lg" })}>
+          Open Admin Console
+        </Link>
+      );
+    }
     return (
       <>
         <Link prefetch={true} href="/play" className={buttonVariants({ size: "lg" })}>

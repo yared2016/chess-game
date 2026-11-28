@@ -1,75 +1,75 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 
 /**
- * Client gating layer for all protected dashboard, game, and account routes.
- *
- * Ensures newly signed up or existing players cannot bypass profile completion
- * by directly typing or navigating to a dashboard URL.
- *
- * 1. While auth state or profile record is loading, renders a branded loading screen
- *    and suppresses protected children to prevent query flashing or partial renders.
- * 2. If authenticated and profileCompleted !== true, replaces route with /complete-profile.
- * 3. Once profileCompleted === true, renders the protected route children cleanly.
+ * Enforces:
+ * 1. Dedicated Admin/Owner accounts never use Player routes (redirects them to /admin or /owner).
+ * 2. Player accounts must complete onboarding before accessing player routes.
  */
-export function ProfileCompletionGate({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
-  const me = useQuery(api.players.me, isAuthenticated ? {} : "skip");
+export function ProfileCompletionGate({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() ?? "";
   const router = useRouter();
-  const pathname = usePathname();
+  const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
 
-  const isPending = isAuthLoading || (isAuthenticated && me === undefined);
-
-  const playerRole = (me as { adminRole?: string } | null | undefined)?.adminRole;
-  const isOwnerOrAdmin = Boolean(
-    playerRole === "owner" ||
-    playerRole === "staff_admin" ||
-    me?.email === "yaredusk@gmail.com" ||
-    me?.email === "yaredusk0@gmail.com" ||
-    pathname.startsWith("/yyhnan") ||
-    pathname.startsWith("/fssmyfkl")
+  const session = useQuery(
+    api.staff.getPortalSession,
+    isAuthenticated ? {} : "skip",
+  );
+  const me = useQuery(
+    api.players.me,
+    isAuthenticated && session && session.role !== "owner" && session.role !== "staff_admin"
+      ? {}
+      : "skip",
   );
 
+  const isStaffSession = session?.role === "owner" || session?.role === "staff_admin";
+  const staffRedirect = session?.role === "owner" ? "/owner" : "/admin";
+
   useEffect(() => {
-    if (!isAuthenticated || me === undefined || me === null) return;
-    if (isOwnerOrAdmin) return;
-
-    if (!me.profileCompleted) {
-      if (pathname !== "/complete-profile") {
-        router.replace("/complete-profile");
+    if (authLoading || !isAuthenticated || session === undefined) return;
+    if (isStaffSession) {
+      if (!pathname.startsWith(staffRedirect)) {
+        router.replace(staffRedirect);
       }
+      return;
     }
-  }, [isAuthenticated, me, pathname, router, isOwnerOrAdmin]);
+    if (me && me.profileCompleted !== true && pathname !== "/complete-profile") {
+      router.replace("/complete-profile");
+    }
+  }, [authLoading, isAuthenticated, session, isStaffSession, staffRedirect, me, pathname, router]);
 
-  if (isPending) {
+  if (isAuthenticated && isStaffSession) {
     return (
-      <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="flex size-14 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-3xl text-primary animate-pulse shadow-sm shadow-primary/20">
-            ♞
-          </div>
-          <p className="text-sm font-medium text-muted-foreground">Checking player credentials...</p>
-        </div>
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
+        <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+        <p className="text-sm text-muted-foreground">
+          Redirecting to {session?.role === "owner" ? "Owner Executive Dashboard" : "Admin Operations Console"}…
+        </p>
       </div>
     );
   }
 
-  // If authenticated but profile is incomplete, suppress protected content while redirecting (exempting owner/admin)
-  if (isAuthenticated && me && !me.profileCompleted && !isOwnerOrAdmin) {
-    return (
-      <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="flex size-14 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-3xl text-primary animate-pulse shadow-sm shadow-primary/20">
-            ♞
-          </div>
-          <p className="text-sm font-medium text-muted-foreground">Redirecting to profile setup...</p>
+  if (isAuthenticated && pathname !== "/complete-profile") {
+    if (session === undefined || me === undefined) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
+          <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+          <p className="text-sm text-muted-foreground">Checking player credentials...</p>
         </div>
-      </div>
-    );
+      );
+    }
+    if (me && me.profileCompleted !== true) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
+          <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+          <p className="text-sm text-muted-foreground">Redirecting to profile setup...</p>
+        </div>
+      );
+    }
   }
 
   return <>{children}</>;

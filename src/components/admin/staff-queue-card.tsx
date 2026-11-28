@@ -1,5 +1,6 @@
 "use client";
 
+import type { FunctionReference } from "convex/server";
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import {
@@ -22,8 +23,26 @@ interface StaffQueueCardProps {
   onTogglePii: () => void;
 }
 
+interface QueueHealthResult {
+  totalTasks: number;
+  pending: number;
+  processing: number;
+  completed: number;
+  failed: number;
+  deadLetter: number;
+  activeLeases: number;
+}
+
+const getQueueHealthRef = (
+  api as unknown as {
+    "financial/queue": {
+      getQueueHealth: FunctionReference<"query", "public", Record<string, never>, QueueHealthResult>;
+    };
+  }
+)["financial/queue"].getQueueHealth;
+
 export function StaffQueueCard({ unmaskedPii, onTogglePii }: StaffQueueCardProps) {
-  const queueHealth = useQuery((api as any)["financial/queue"].getQueueHealth, {});
+  const queueHealth = useQuery(getQueueHealthRef, {});
 
   const handleToggle = () => {
     if (!unmaskedPii) {
@@ -53,7 +72,7 @@ export function StaffQueueCard({ unmaskedPii, onTogglePii }: StaffQueueCardProps
                 Staff Operations &amp; Durable Queue Monitor
               </h2>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-semibold">
-                Scoped /fssmyfkl
+                Ops /admin
               </span>
             </div>
             <p className="text-xs text-muted-foreground">

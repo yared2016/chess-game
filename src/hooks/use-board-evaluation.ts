@@ -3,7 +3,8 @@
 // Background position evaluation hook using browser Stockfish for live EvalBar and position review.
 
 import { useEffect, useState, useRef } from "react";
-import { acquireEngine, releaseEngine, type StockfishEngine } from "@/lib/engine/stockfish-client";
+import { onSharedEngineChange, releaseEngine, type StockfishEngine } from "@/lib/engine/stockfish-client";
+import { acquirePreferredEngine, bootEngineWithFallback } from "@/lib/engine/use-stockfish";
 
 export interface BoardEvaluation {
   /** Centipawn evaluation from White's perspective (positive = White is winning). */
@@ -30,14 +31,22 @@ export function useBoardEvaluation(
 
     let active = true;
     let engineInstance: StockfishEngine | null = null;
+    let unsubSwap: (() => void) | null = null;
 
     try {
-      engineInstance = acquireEngine();
-      if (active) setEngine(engineInstance);
+      engineInstance = acquirePreferredEngine();
+      unsubSwap = onSharedEngineChange((next) => {
+        engineInstance = next;
+        if (active) setEngine(next);
+      });
+      queueMicrotask(() => {
+        if (active) setEngine(engineInstance);
+      });
     } catch {}
 
     return () => {
       active = false;
+      unsubSwap?.();
       if (engineInstance) {
         releaseEngine();
       }
@@ -54,7 +63,7 @@ export function useBoardEvaluation(
     async function evaluate() {
       setIsSearching(true);
       try {
-        await engine!.init();
+        await bootEngineWithFallback(engine!);
         if (cancelled) return;
 
         const isWhiteTurn = fen.split(" ")[1] === "w";

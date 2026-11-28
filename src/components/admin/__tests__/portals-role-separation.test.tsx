@@ -1,55 +1,67 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 
-describe("v4.2.7-PROD Phase 9: Staff Admin & Owner Portal Role Separation", () => {
-  function maskPii(val: string | undefined | null, isOwner: boolean, unmasked: boolean): string {
-    if (isOwner || unmasked) return val || "—";
-    if (!val) return "—";
-    const str = String(val).trim();
-    if (str.length <= 4) return "****";
-    const prefix = str.slice(0, 4);
-    const suffix = str.slice(-3);
-    return `${prefix} **** ${suffix}`;
-  }
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: vi.fn(async () => ({ userId: "user_test_staff" })),
+}));
 
-  describe("RB-40 & RB-41: Staff PII Masking by Default", () => {
-    it("masks phone numbers and accounts for staff view by default", () => {
-      const phone = "+251911234567";
-      const masked = maskPii(phone, false, false);
-      expect(masked).toBe("+251 **** 567");
-      expect(masked).not.toContain("911234");
-    });
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+  notFound: vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+}));
 
-    it("unmasks PII when staff toggles unmask button (audited under view_pii)", () => {
-      const phone = "+251911234567";
-      const unmasked = maskPii(phone, false, true);
-      expect(unmasked).toBe("+251911234567");
-    });
+vi.mock("@/components/auth/portal-guard", () => ({
+  PortalGuard: ({ children }: { children: unknown }) => children,
+}));
 
-    it("displays unmasked PII unconditionally for authenticated Owner", () => {
-      const phone = "+251911234567";
-      const ownerView = maskPii(phone, true, false);
-      expect(ownerView).toBe("+251911234567");
-    });
+vi.mock("@/components/portal/admin-portal", () => ({
+  AdminPortal: () => null,
+}));
+
+vi.mock("@/components/portal/owner-portal", () => ({
+  OwnerPortal: () => null,
+}));
+
+describe("Admin & Owner Portal Role Separation", () => {
+  it("redirects unauthenticated visitors on /owner to /owner/sign-in and /admin to /admin/sign-in", async () => {
+    const { auth } = await import("@clerk/nextjs/server");
+    (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ userId: null });
+    const { default: OwnerPage } = await import("../../../app/owner/page");
+    await expect(OwnerPage()).rejects.toThrow("NEXT_REDIRECT:/owner/sign-in");
+
+    (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ userId: null });
+    const { default: AdminPage } = await import("../../../app/admin/page");
+    await expect(AdminPage()).rejects.toThrow("NEXT_REDIRECT:/admin/sign-in");
   });
 
-  describe("RB-45: Route Authorization Boundaries", () => {
-    it("restricts /yyhnan strictly to Owner Clerk Subject ID", () => {
-      const ownerSubjectId = "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki";
-      const regularUserSubjectId = "user_regular_bob_456";
+  it("retires legacy obfuscated routes (/yyhnan and /fssmyfkl) via notFound()", async () => {
+    const { default: LegacyOwnerPage } = await import("../../../app/(protected)/yyhnan/page");
+    const { default: LegacyStaffPage } = await import("../../../app/(protected)/fssmyfkl/page");
 
-      const isAuthorizedOwner = (userId: string) => userId === ownerSubjectId;
+    expect(() => LegacyOwnerPage()).toThrow("NEXT_NOT_FOUND");
+    expect(() => LegacyStaffPage()).toThrow("NEXT_NOT_FOUND");
+  });
 
-      expect(isAuthorizedOwner(ownerSubjectId)).toBe(true);
-      expect(isAuthorizedOwner(regularUserSubjectId)).toBe(false);
-    });
+  it("isolates Admin and Owner portals from Player nav and player auto-provisioning", () => {
+    const srcRoot = path.resolve(__dirname, "../../..");
+    const authNav = fs.readFileSync(path.join(srcRoot, "components/nav/auth-nav.tsx"), "utf8");
+    const playerSync = fs.readFileSync(path.join(srcRoot, "components/providers/player-sync.tsx"), "utf8");
+    const siteHeader = fs.readFileSync(path.join(srcRoot, "components/nav/site-header.tsx"), "utf8");
+    const proxy = fs.readFileSync(path.join(srcRoot, "proxy.ts"), "utf8");
 
-    it("requires authenticated user for staff operations /fssmyfkl", () => {
-      const isStaffAccessible = (userId: string | null | undefined) => Boolean(userId);
-
-      expect(isStaffAccessible("user_staff_123")).toBe(true);
-      expect(isStaffAccessible(null)).toBe(false);
-      expect(isStaffAccessible(undefined)).toBe(false);
-    });
+    expect(authNav).not.toContain("/yyhnan");
+    expect(authNav).not.toContain("Admin Dashboard");
+    expect(playerSync).toContain('pathname?.startsWith("/admin")');
+    expect(playerSync).toContain('pathname?.startsWith("/owner")');
+    expect(siteHeader).toContain('pathname?.startsWith("/admin")');
+    expect(siteHeader).toContain('pathname?.startsWith("/owner")');
+    expect(proxy).toContain("/admin/sign-in");
+    expect(proxy).toContain("/owner/sign-in");
   });
 });

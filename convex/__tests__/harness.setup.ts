@@ -38,8 +38,11 @@ export async function signUp(
   return { id, identity };
 }
 
-export function as(t: TestConvex<typeof schema>, player: TestPlayer) {
-  return t.withIdentity(player.identity);
+export function as(
+  t: TestConvex<typeof schema>,
+  actor: { identity: { subject: string; nickname?: string; email?: string; pictureUrl?: string } },
+) {
+  return t.withIdentity(actor.identity);
 }
 
 export async function setRatings(

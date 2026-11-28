@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CompleteProfileForm } from "@/components/auth/complete-profile-form";
+import { ProfileCompletionGate } from "@/components/auth/profile-completion-gate";
 import { BrandLogo } from "@/components/ui/brand-logo";
 
 export const metadata: Metadata = {
@@ -25,9 +26,11 @@ export default function CompleteProfilePage() {
         </div>
 
         {/* Form Container Card */}
-        <div className="rounded-2xl border border-border/80 bg-card/60 p-6 shadow-xl backdrop-blur-md sm:p-8">
-          <CompleteProfileForm />
-        </div>
+        <ProfileCompletionGate>
+          <div className="rounded-2xl border border-border/80 bg-card/60 p-6 shadow-xl backdrop-blur-md sm:p-8">
+            <CompleteProfileForm />
+          </div>
+        </ProfileCompletionGate>
       </div>
     </div>
   );

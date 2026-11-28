@@ -1,84 +1,150 @@
-"use client";
 // src/lib/engine/use-stockfish.ts
-//
-// Owns the Stockfish worker for the lifetime of an AI game. Lazy (nothing is
-// fetched until `enabled` is true), shared through the refcounted singleton in
-// stockfish-client.ts, and terminated on unmount (NFR-3, §I-1).
-//
-// Engine status is mirrored into the zustand ai-store rather than React state:
-// `react-hooks/set-state-in-effect` is an error in this repo (§D.12 rule 6), and a
-// store write from an effect or a worker callback is explicitly allowed.
-import { useCallback, useEffect, useRef } from "react";
+"use client";
+
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAiStore } from "@/lib/stores/ai-store";
 import { useUiStore } from "@/lib/stores/ui-store";
 import type { EngineStatus } from "@/lib/types";
 import {
   acquireEngine,
+  EngineUnavailableError,
   onSharedEngineChange,
   peekSharedEngine,
   releaseEngine,
   swapSharedEngine,
-  EngineUnavailableError,
   type EngineProgress,
   type SearchRequest,
   type SearchResult,
   type StockfishEngine,
 } from "./stockfish-client";
 
-/** The "compatibility engine" notice is per page session, not per mount. */
 let fallbackToastShown = false;
-/** The sf18 -> sf11 downgrade happens at most ONCE per page session. */
+
+/** Remembers whether sf18 failed in this browser tab so future games boot sf11 directly. */
 let sf18Failed = false;
+const inflightSwaps = new WeakMap<StockfishEngine, Promise<StockfishEngine>>();
+
+export function acquirePreferredEngine(): StockfishEngine {
+  return acquireEngine(sf18Failed ? "sf11" : undefined);
+}
 
 /**
- * Warm the wasm, and recover from a dead sf18 build.
- *
- * sf18 is a 7.3 MB asset: if it 404s from a bad deploy, the download is cut off, or the
- * device cannot allocate the NNUE memory, `init()` rejects and — without this — every
- * later `init()` (including the retry button's) would hit the same URL forever, leaving
- * the game with no candidate generation and no hints while sf11 sat unused on disk.
- * The first such failure swaps the SHARED engine to sf11; `onSharedEngineChange` re-points
- * every mounted consumer, which boots the replacement. Never more than one downgrade,
- * and never for sf11 itself — there is nothing left to fall back to.
+ * Warms the engine worker and swaps a broken sf18 build to sf11 automatically.
  */
-function bootEngine(engine: StockfishEngine): void {
-  void engine.init().catch(() => {
-    if (sf18Failed || engine.build !== "sf18") return;
-    // A stale handle (the engine was already replaced or disposed) must not resurrect it.
-    if (peekSharedEngine() !== engine) return;
-    sf18Failed = true;
-    swapSharedEngine("sf11");
+export function bootEngineWithFallback(engine: StockfishEngine): Promise<void> {
+  return engine.init().catch((err) => {
+    if (engine.build !== "sf18") {
+      throw err;
+    }
+    const shared = peekSharedEngine();
+    // If sf18 is still the active shared engine (not unmounted cleanly via releaseEngine),
+    // or if sf18Failed was triggered for this engine, switch the shared singleton to sf11.
+    if (shared === engine) {
+      sf18Failed = true;
+      const next = swapSharedEngine("sf11");
+      void next.init().catch(() => undefined);
+      return;
+    }
+    if (shared !== null && shared.build === "sf11") {
+      sf18Failed = true;
+      void shared.init().catch(() => undefined);
+      return;
+    }
+    throw err;
   });
+}
+
+function swapToSf11(failedEngine: StockfishEngine): Promise<StockfishEngine> {
+  const existing = inflightSwaps.get(failedEngine);
+  if (existing) return existing;
+
+  sf18Failed = true;
+  const task = (async () => {
+    const shared = peekSharedEngine();
+    if (shared === failedEngine || shared === null || shared.build === "sf18") {
+      return swapSharedEngine("sf11");
+    }
+    return shared;
+  })();
+  inflightSwaps.set(failedEngine, task);
+  return task;
+}
+
+/**
+ * Runs a search and fails over cleanly from sf18 -> sf11 if sf18 dies before/during search.
+ */
+export async function searchWithFailover(
+  getEngine: () => StockfishEngine | null,
+  setEngine: (next: StockfishEngine) => void,
+  request: SearchRequest,
+): Promise<SearchResult> {
+  const engine = getEngine();
+  if (engine === null) {
+    throw new EngineUnavailableError("engine-unavailable");
+  }
+  try {
+    return await engine.search(request);
+  } catch (err) {
+    if (request.signal?.aborted) throw err;
+    const shared = peekSharedEngine();
+    const swappedAlready = shared !== null && shared.build === "sf11";
+    const stillActiveFailure = !engine.isDisposed();
+    if (engine.build === "sf18" && (swappedAlready || stillActiveFailure)) {
+      const next = swappedAlready ? shared : await swapToSf11(engine);
+      setEngine(next);
+      await bootEngineWithFallback(next);
+      return await next.search(request);
+    }
+    throw err;
+  }
+}
+
+export function retryEngineInstance(
+  engine: StockfishEngine | null,
+  onSwap?: (next: StockfishEngine) => void,
+): void {
+  if (engine === null) return;
+  if (engine.build === "sf18" && sf18Failed) {
+    void swapToSf11(engine).then((next) => {
+      onSwap?.(next);
+      void bootEngineWithFallback(next).catch(() => undefined);
+    });
+    return;
+  }
+  void bootEngineWithFallback(engine).catch(() => undefined);
+}
+
+export function resetEngineSessionForTest(): void {
+  fallbackToastShown = false;
+  sf18Failed = false;
+}
+
+export function getEngineFallbackStateForTest(): { sf18Failed: boolean; fallbackToastShown: boolean } {
+  return { sf18Failed, fallbackToastShown };
 }
 
 function showFallbackToast(): void {
   if (fallbackToastShown) return;
   fallbackToastShown = true;
-  toast("Using the compatibility engine", {
+  toast.info("Using compatibility chess engine (SF11)", {
     description: sf18Failed
-      ? "The full engine could not load, so a smaller, older Stockfish took over."
-      : "This browser has no WebAssembly SIMD, so a smaller, older Stockfish is used.",
+      ? "The primary NNUE engine could not start in this browser; playing with SF11 instead."
+      : "This browser does not support WASM SIMD; playing with SF11 instead.",
   });
 }
 
 export interface UseStockfish {
-  /** Run one search. Rejects with {@link EngineUnavailableError} when disabled/broken. */
   search(request: SearchRequest): Promise<SearchResult>;
-  /** `ucinewgame`: clear the transposition table before a NEW game reuses the
-   *  shared worker (stockfish.md §9 rule 4). Resolves even when disabled. */
   newGame(): Promise<void>;
-  /** Ask a running search to finish now. */
   stop(): void;
-  /** Re-run the UCI handshake after a failed load (the retry button). */
   retry(): void;
-  /** Live engine handle, or null when the hook is disabled. */
-  engineRef: React.RefObject<StockfishEngine | null>;
+  engineRef: RefObject<StockfishEngine | null>;
 }
 
 /**
- * @param enabled true only for `game.mode === "ai"` — never boot the engine for
- *                online, local or spectated games.
+ * Shared Stockfish React hook wired to `useAiStore` & `useUiStore`.
+ * Handles initial download, SF18 -> SF11 automatic fallback, retry, and cleanup.
  */
 export function useStockfish(enabled: boolean): UseStockfish {
   const engineRef = useRef<StockfishEngine | null>(null);
@@ -93,38 +159,33 @@ export function useStockfish(enabled: boolean): UseStockfish {
       useAiStore.getState().setDownloadPercent(progress.percent);
     };
 
-    // Subscribing is per ENGINE INSTANCE, and a failed sf18 load replaces the shared
-    // instance mid-flight, so attach/detach are factored out and run again on a swap.
     let detach: (() => void) | null = null;
     const attach = (engine: StockfishEngine) => {
       engineRef.current = engine;
       publish(engine.getStatus());
       useUiStore.getState().setEngineBuild(engine.build);
+
       const lastProgress = engine.getProgress();
       if (lastProgress !== null) {
         publishProgress(lastProgress);
       } else {
-        // The new engine has no cached progress (sf11 has no progress channel, or the
-        // engine is brand-new). Clear any stale percent from the previous engine — most
-        // visibly the sf18 partial-download percent that bleeds into the sf11 loading bar.
         useAiStore.getState().setDownloadPercent(0);
       }
-      const unsubscribe = engine.onStatus(publish);
-      // SF18 streams real download progress over a MessagePort; SF11 never fires this
-      // and `engine-loading.tsx` stays on its indeterminate bar.
-      const unsubscribeProgress = engine.onProgress(publishProgress);
-      if (engine.build === "sf11") showFallbackToast();
+
+      const unsubStatus = engine.onStatus(publish);
+      const unsubProgress = engine.onProgress(publishProgress);
       detach = () => {
-        unsubscribe();
-        unsubscribeProgress();
+        unsubStatus();
+        unsubProgress();
       };
-      // Warm the wasm as soon as the AI game mounts so the first move does not pay
-      // for the cold load. Failures surface through the status subscription.
-      bootEngine(engine);
+
+      if (engine.build === "sf11") showFallbackToast();
+
+      void bootEngineWithFallback(engine).catch(() => undefined);
     };
 
-    attach(acquireEngine());
-    // The refcount is carried across a swap, so this must NOT re-acquire or re-release.
+    attach(acquirePreferredEngine());
+
     const unsubscribeSwap = onSharedEngineChange((next) => {
       detach?.();
       attach(next);
@@ -134,12 +195,6 @@ export function useStockfish(enabled: boolean): UseStockfish {
       unsubscribeSwap();
       detach?.();
       engineRef.current = null;
-      // The engine is REFCOUNTED and shared (the hint button holds it too), so only
-      // the last consumer out may blank the status — otherwise unmounting one of two
-      // consumers would put a perfectly healthy engine back on "Loading…" in the
-      // other's UI (review AI-7). A remaining count of 0 means the shared worker is
-      // on its way to `dispose()`, which sets "idle" itself if a re-acquire does not
-      // cancel it first.
       if (releaseEngine() === 0) {
         useAiStore.getState().setEngineStatus("idle");
         useAiStore.getState().setDownloadPercent(0);
@@ -147,18 +202,25 @@ export function useStockfish(enabled: boolean): UseStockfish {
     };
   }, [enabled]);
 
-  const search = useCallback(async (request: SearchRequest): Promise<SearchResult> => {
-    const engine = engineRef.current;
-    if (engine === null) throw new EngineUnavailableError("engine-not-mounted");
-    return await engine.search(request);
+  const search = useCallback((request: SearchRequest): Promise<SearchResult> => {
+    return searchWithFailover(
+      () => engineRef.current,
+      (next) => {
+        engineRef.current = next;
+      },
+      request,
+    );
   }, []);
 
   const newGame = useCallback(async (): Promise<void> => {
     const engine = engineRef.current;
     if (engine === null) return;
-    // A failed handshake already surfaces through the status subscription, and a
-    // game must never fail to start because the TT could not be cleared.
-    await engine.newGame().catch(() => undefined);
+    await engine.newGame().catch(async () => {
+      const current = engineRef.current;
+      if (current && current !== engine) {
+        await current.newGame().catch(() => undefined);
+      }
+    });
   }, []);
 
   const stop = useCallback(() => {
@@ -166,11 +228,9 @@ export function useStockfish(enabled: boolean): UseStockfish {
   }, []);
 
   const retry = useCallback(() => {
-    const engine = engineRef.current;
-    if (engine === null) return;
-    // Same handler as the mount warm: a retry that hits a dead sf18 build downgrades
-    // instead of re-fetching the same broken 7.3 MB asset.
-    bootEngine(engine);
+    retryEngineInstance(engineRef.current, (next) => {
+      engineRef.current = next;
+    });
   }, []);
 
   return { search, newGame, stop, retry, engineRef };

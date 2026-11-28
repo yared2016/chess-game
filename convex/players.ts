@@ -4,6 +4,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import {
+  isStaffOrOwnerIdentity,
   optionalPlayer,
   playerForIdentity,
   requireIdentity,
@@ -110,6 +111,9 @@ export const ensurePlayer = mutation({
   returns: v.id("players"),
   handler: async (ctx) => {
     const identity = await requireIdentity(ctx);
+    if (await isStaffOrOwnerIdentity(ctx, identity)) {
+      throw new Error("staff-account-cannot-be-player");
+    }
     const now = Date.now();
 
     // `nickname` is the Clerk username on this instance; the other claims are
@@ -121,53 +125,11 @@ export const ensurePlayer = mutation({
       `player${identity.subject.slice(-6)}`;
     const username = await freeUsername(ctx, candidate, identity);
     const avatarUrl = identity.pictureUrl ?? "";
-        const email = identity.email ? identity.email.toLowerCase() : undefined;
-    const isOwnerEmail = email === "yaredusk@gmail.com" || email === "yaredusk0@gmail.com";
-
-
-
-    // Auto-register owner in systemConfig if owner email logs in
-    if (isOwnerEmail) {
-      try {
-        const systemConfig = await (ctx.db as any)
-          .query("systemConfig")
-          .withIndex("by_key", (q: any) => q.eq("key", "system"))
-          .first();
-        if (systemConfig) {
-          await (ctx.db as any).patch(systemConfig._id, {
-            owner_identity: identity.subject,
-          });
-        } else {
-          await (ctx.db as any).insert("systemConfig", {
-            key: "system",
-            owner_identity: identity.subject,
-          });
-        }
-      } catch {}
-    }
+    const email = identity.email ? identity.email.toLowerCase() : undefined;
 
     const existing = await playerForIdentity(ctx, identity);
     if (existing !== null) {
-      const patchData: Record<string, any> = {};
-      if (isOwnerEmail) {
-        if ((existing as any).adminRole !== "owner") {
-          patchData.adminRole = "owner";
-        }
-        if (!existing.profileCompleted) {
-          patchData.profileCompleted = true;
-          patchData.profileCompletedAt = existing.profileCompletedAt ?? now;
-          patchData.acceptedPoliciesAt = existing.acceptedPoliciesAt ?? now;
-          if (!existing.displayName) {
-            patchData.displayName = identity.name ?? identity.nickname ?? "Abay Owner";
-          }
-          if (!existing.fullName) {
-            patchData.fullName = identity.name ?? "Abay Owner";
-          }
-          if (!existing.phoneNumber) {
-            patchData.phoneNumber = "+251911000000";
-          }
-        }
-      }
+      const patchData: Record<string, unknown> = {};
       if (!existing.profileCompleted && existing.username !== username) {
         patchData.username = username;
         patchData.usernameLower = username.toLowerCase();
@@ -192,7 +154,6 @@ export const ensurePlayer = mutation({
       usernameLower: username.toLowerCase(),
       avatarUrl,
       email,
-      adminRole: isOwnerEmail ? "owner" : undefined,
       rating: START_RATING,
       ratingHuman: START_RATING,
       ratingAi: START_RATING,
@@ -312,6 +273,9 @@ export const completeProfile = mutation({
     const now = Date.now();
 
     // 1. Resolve or auto-provision player so completeProfile never gets stuck
+    if (await isStaffOrOwnerIdentity(ctx, identity)) {
+      throw new Error("staff-account-cannot-be-player");
+    }
     let player = await playerForIdentity(ctx, identity);
     if (player === null) {
       const candidate =
@@ -321,7 +285,6 @@ export const completeProfile = mutation({
         `player${identity.subject.slice(-6)}`;
       const fallbackUsername = await freeUsername(ctx, candidate, identity);
       const email = identity.email ? identity.email.toLowerCase() : undefined;
-      const isOwnerEmail = email === "yaredusk0@gmail.com";
       const newPlayerId = await ctx.db.insert("players", {
         clerkId: identity.subject,
         tokenIdentifier: identity.tokenIdentifier,
@@ -329,7 +292,6 @@ export const completeProfile = mutation({
         usernameLower: fallbackUsername.toLowerCase(),
         avatarUrl: identity.pictureUrl ?? "",
         email,
-        adminRole: isOwnerEmail ? "owner" : undefined,
         rating: START_RATING,
         ratingHuman: START_RATING,
         ratingAi: START_RATING,

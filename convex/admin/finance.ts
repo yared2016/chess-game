@@ -32,6 +32,7 @@ export const freezeWallet = mutation({
 
     await ctx.db.insert("financialAuditLogs", {
       adminId: admin._id,
+      adminClerkId: admin.clerkId,
       action: "freeze_wallet",
       targetUserId: args.targetUserId,
       reason: args.reason,
@@ -69,6 +70,7 @@ export const unfreezeWallet = mutation({
 
     await ctx.db.insert("financialAuditLogs", {
       adminId: admin._id,
+      adminClerkId: admin.clerkId,
       action: "unfreeze_wallet",
       targetUserId: args.targetUserId,
       reason: args.reason,
@@ -316,6 +318,7 @@ export const adminReconcileWithdrawal = mutation({
 
     await ctx.db.insert("financialAuditLogs", {
       adminId: admin._id,
+      adminClerkId: admin.clerkId,
       action: "reconciliation_override",
       targetUserId: wdr.userId,
       reason: `[${args.action.toUpperCase()}] ${args.reason}`,
@@ -368,6 +371,7 @@ export const setPlayerWalletRestrictions = mutation({
 
     await ctx.db.insert("financialAuditLogs", {
       adminId: admin._id,
+      adminClerkId: admin.clerkId,
       action: "wallet_restrictions_update",
       targetUserId: args.targetUserId,
       reason: args.reason,

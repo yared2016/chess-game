@@ -49,8 +49,8 @@ export function SiteHeader() {
   const pathname = usePathname();
   const scrolled = useScrolledPast(SCROLL_THRESHOLD);
 
-  // Dedicated executive & operational command portals have their own specialized headers
-  if (pathname?.startsWith("/yyhnan") || pathname?.startsWith("/fssmyfkl")) {
+  // Dedicated Admin & Owner portals render their own standalone shells without the player header.
+  if (pathname?.startsWith("/admin") || pathname?.startsWith("/owner")) {
     return null;
   }
 

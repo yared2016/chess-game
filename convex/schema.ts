@@ -305,6 +305,7 @@ export default defineSchema({
     rejectionReason: v.optional(v.string()),
     verificationNote: v.optional(v.string()),
     reviewedBy: v.optional(v.id("players")),
+    reviewedByClerkId: v.optional(v.string()),
     createdAt: v.number(),
     reviewedAt: v.optional(v.number()),
   })
@@ -327,6 +328,7 @@ export default defineSchema({
     rejectionReason: v.optional(v.string()),
     verificationNote: v.optional(v.string()),
     reviewedBy: v.optional(v.id("players")),
+    reviewedByClerkId: v.optional(v.string()),
     createdAt: v.number(),
     completedAt: v.optional(v.number()),
   })
@@ -507,7 +509,8 @@ export default defineSchema({
   // ----------------------------------------------------- financialAuditLogs
   // Immutable audit trail for admin balance adjustments, freeze actions, and config.
   financialAuditLogs: defineTable({
-    adminId: v.id("players"),
+    adminId: v.optional(v.id("players")),
+    adminClerkId: v.optional(v.string()),
     action: v.union(
       v.literal("freeze_wallet"),
       v.literal("unfreeze_wallet"),
@@ -523,6 +526,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_adminId", ["adminId"])
+    .index("by_adminClerkId", ["adminClerkId"])
     .index("by_targetUserId", ["targetUserId"])
     .index("by_createdAt", ["createdAt"]),
 
@@ -541,6 +545,7 @@ export default defineSchema({
     withdrawalFeeMode: vFeeMode,
     updatedAt: v.number(),
     updatedBy: v.optional(v.id("players")),
+    updatedByClerkId: v.optional(v.string()),
   }).index("by_key", ["key"]),
 
   // ------------------------------------------------------------- rateLimits
@@ -1065,5 +1070,21 @@ export default defineSchema({
   })
     .index("by_playerId", ["playerId"])
     .index("by_clerkId", ["clerkId"]),
+
+  // 17. staffAccounts (Dedicated non-player Admin & Owner identities)
+  staffAccounts: defineTable({
+    clerkId: v.string(),
+    email: v.optional(v.string()),
+    displayName: v.string(),
+    role: v.union(v.literal("owner"), v.literal("staff_admin")),
+    permissions: v.array(v.string()),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    createdByClerkId: v.optional(v.string()),
+  })
+    .index("by_clerkId", ["clerkId"])
+    .index("by_email", ["email"])
+    .index("by_role", ["role"]),
 });
 

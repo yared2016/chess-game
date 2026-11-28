@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from "react";
-import { acquireEngine, releaseEngine, type StockfishEngine, type SearchResult } from "@/lib/engine/stockfish-client";
+import { onSharedEngineChange, releaseEngine, type StockfishEngine, type SearchResult } from "@/lib/engine/stockfish-client";
+import { acquirePreferredEngine, bootEngineWithFallback } from "@/lib/engine/use-stockfish";
 import { linesToCandidates, formatPvContinuation, uciToSan } from "@/lib/engine/candidates";
 import { EvalBar } from "./eval-bar";
 import { classifyMove, type MoveClassification } from "./move-classification";
@@ -49,13 +50,21 @@ export function PositionAnalysisPanel({
     let active = true;
     let engineInstance: StockfishEngine | null = null;
 
+    let unsubSwap: (() => void) | null = null;
     try {
-      engineInstance = acquireEngine();
-      if (active) setEngine(engineInstance);
+      engineInstance = acquirePreferredEngine();
+      unsubSwap = onSharedEngineChange((next) => {
+        engineInstance = next;
+        if (active) setEngine(next);
+      });
+      queueMicrotask(() => {
+        if (active) setEngine(engineInstance);
+      });
     } catch {}
 
     return () => {
       active = false;
+      unsubSwap?.();
       if (engineInstance) {
         releaseEngine();
       }
@@ -72,7 +81,7 @@ export function PositionAnalysisPanel({
     async function evaluate() {
       setIsSearching(true);
       try {
-        await engine!.init();
+        await bootEngineWithFallback(engine!);
         if (aborted) return;
 
         const isWhiteTurn = fen.split(" ")[1] === "w";
@@ -162,8 +171,8 @@ export function PositionAnalysisPanel({
             setClassification(null);
           }
         }
-      } catch (err: any) {
-        if (!aborted && err?.name !== "AbortError") {
+      } catch (err: unknown) {
+        if (!aborted && !(err instanceof Error && err.name === "AbortError")) {
           // Graceful fallback
         }
       } finally {

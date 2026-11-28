@@ -61,6 +61,7 @@ import type * as rateLimit from "../rateLimit.js";
 import type * as ratingHistory from "../ratingHistory.js";
 import type * as seedPlayers from "../seedPlayers.js";
 import type * as seedProfile from "../seedProfile.js";
+import type * as staff from "../staff.js";
 import type * as stats from "../stats.js";
 import type * as storage from "../storage.js";
 import type * as tournaments from "../tournaments.js";
@@ -127,6 +128,7 @@ declare const fullApi: ApiFromModules<{
   ratingHistory: typeof ratingHistory;
   seedPlayers: typeof seedPlayers;
   seedProfile: typeof seedProfile;
+  staff: typeof staff;
   stats: typeof stats;
   storage: typeof storage;
   tournaments: typeof tournaments;

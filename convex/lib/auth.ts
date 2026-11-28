@@ -1,226 +1,305 @@
 // convex/lib/auth.ts
-//
-// Identity always comes from `ctx.auth.getUserIdentity()` — never from a function
-// argument (FR-5, Convex auth guidelines). `tokenIdentifier` ("<issuer>|<subject>")
-// is the canonical key; `by_tokenIdentifier` is the only index auth paths use.
 import type { UserIdentity } from "convex/server";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 export type AnyCtx = QueryCtx | MutationCtx;
 
-/** Throws when the caller is not signed in. */
 export async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
   const identity = await ctx.auth.getUserIdentity();
-  if (identity === null) throw new Error("Not authenticated");
+  if (!identity) throw new Error("Not authenticated");
   return identity;
 }
 
-/** The `players` row for an identity, or null when `ensurePlayer` has not run yet. */
 export async function playerForIdentity(
   ctx: AnyCtx,
   identity: UserIdentity,
 ): Promise<Doc<"players"> | null> {
   const byToken = await ctx.db
     .query("players")
-    .withIndex("by_tokenIdentifier", (q) =>
-      q.eq("tokenIdentifier", identity.tokenIdentifier),
-    )
+    .withIndex("by_tokenIdentifier", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
     .first();
-  if (byToken !== null) {
-    return byToken;
-  }
+  if (byToken !== null) return byToken;
 
-  const byClerkId = await ctx.db
+  return await ctx.db
     .query("players")
-    .withIndex("by_clerkId", (q) =>
-      q.eq("clerkId", identity.subject),
-    ).first();
-
-  if (byClerkId !== null) {
-    if ("patch" in ctx.db) {
-      await (ctx as MutationCtx).db.patch("players", byClerkId._id, {
-        tokenIdentifier: identity.tokenIdentifier,
-        updatedAt: Date.now(),
-      });
-    }
-    return byClerkId;
-  }
-
-  return null;
-}
-
-/** Signed in AND provisioned. The default gate for every mutation. */
-export async function requirePlayer(ctx: AnyCtx): Promise<Doc<"players">> {
-  const identity = await requireIdentity(ctx);
-  const player = await playerForIdentity(ctx, identity);
-  if (player === null) throw new Error("Player not provisioned");
-  return player;
-}
-
-/** Signed in, provisioned, AND profile completed. Throws "profile-incomplete" if not completed. */
-export async function requireCompletedPlayer(ctx: AnyCtx): Promise<Doc<"players">> {
-  const player = await requirePlayer(ctx);
-  if (!player.profileCompleted) {
-    throw new Error("profile-incomplete");
-  }
-  return player;
-}
-
-/** `null` instead of a throw — for queries that render outside `<Authenticated>`. */
-export async function optionalPlayer(ctx: AnyCtx): Promise<Doc<"players"> | null> {
-  const identity = await ctx.auth.getUserIdentity();
-  if (identity === null) return null;
-  return await playerForIdentity(ctx, identity);
+    .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
+    .first();
 }
 
 export type AdminPermission =
-  | "view_analytics"
-  | "view_ledger"
-  | "manage_games"
   | "approve_tier2_deposits"
   | "review_withdrawals"
+  | "freeze_wallets"
+  | "view_ledger"
+  | "manage_fair_play"
+  | "manage_feedback"
+  | "manage_players"
+  | "approve_owner_payouts"
   | "manage_tariffs"
-  | "view_pii";
+  | "manage_channels"
+  | "system_governance";
+
+export const DEFAULT_STAFF_PERMISSIONS: AdminPermission[] = [
+  "approve_tier2_deposits",
+  "review_withdrawals",
+  "freeze_wallets",
+  "view_ledger",
+  "manage_fair_play",
+  "manage_feedback",
+  "manage_players",
+];
+
+export const ALL_ADMIN_PERMISSIONS: AdminPermission[] = [
+  ...DEFAULT_STAFF_PERMISSIONS,
+  "approve_owner_payouts",
+  "manage_tariffs",
+  "manage_channels",
+  "system_governance",
+];
 
 export const OWNER_EMAILS = new Set(["yaredusk@gmail.com", "yaredusk0@gmail.com"]);
 export const ADMIN_EMAILS = new Set(["yaredusk@gmail.com", "yaredusk0@gmail.com"]);
 
 export const DEFAULT_OWNER_CLERK_ID = "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki";
 
-/** Retrieves canonical Owner Clerk Subject ID from systemConfig or server env. */
+export interface AdminPrincipal {
+  identity: UserIdentity;
+  clerkId: string;
+  email?: string;
+  username: string;
+  role: "owner" | "staff_admin";
+  permissions: string[];
+  staffAccountId?: Id<"staffAccounts">;
+  /** Populated only if a legacy `players` record matches this identity. */
+  _id?: Id<"players">;
+}
+
+function normalizedEmail(identity: UserIdentity): string {
+  return (identity.email ?? "").trim().toLowerCase();
+}
+
+export function getConfiguredOwnerEmails(): Set<string> {
+  const emails = new Set<string>(OWNER_EMAILS);
+  const envOwnerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  if (envOwnerEmail) emails.add(envOwnerEmail);
+  return emails;
+}
+
 export async function getOwnerClerkId(ctx: AnyCtx): Promise<string | null> {
   try {
-    const systemConfig = await (ctx.db as any)
+    const systemConfig = await ctx.db
       .query("systemConfig")
-      .withIndex("by_key", (q: any) => q.eq("key", "system"))
-      .first();
+      .withIndex("by_key", (q) => q.eq("key", "default"))
+      .unique();
     if (systemConfig?.owner_identity) {
       return systemConfig.owner_identity;
     }
   } catch {
-    // systemConfig table might not yet exist during initial setup
+    // systemConfig may not exist yet during early bootstrap or isolated tests
   }
   return process.env.OWNER_CLERK_ID || process.env.ADMIN_CLERK_ID || DEFAULT_OWNER_CLERK_ID;
 }
 
-/** Returns true if caller is the authenticated Owner. */
-export async function isOwner(ctx: AnyCtx): Promise<boolean> {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity) return false;
-  if (identity.email && OWNER_EMAILS.has(identity.email.toLowerCase())) {
-    return true;
-  }
-  const ownerId = await getOwnerClerkId(ctx);
-  return Boolean(ownerId && identity.subject === ownerId);
-}
-
-/** Requires caller to be the platform Owner verified via Clerk Subject ID or authorized Owner email. */
-export async function requireOwner(ctx: AnyCtx): Promise<{ identity: UserIdentity; player: Doc<"players"> }> {
-  const identity = await requireIdentity(ctx);
-  const ownerId = await getOwnerClerkId(ctx);
-  const isEmailOwner = Boolean(identity.email && OWNER_EMAILS.has(identity.email.toLowerCase()));
-
-  if (!isEmailOwner && (!ownerId || identity.subject !== ownerId)) {
-    throw new Error("unauthorized-admin");
-  }
-
-  const player = await requirePlayer(ctx);
-  return { identity, player };
-}
-
-/** Checks whether caller has a specific scoped administrative permission. */
-export async function hasAdminPermission(
+async function lookupStaffAccount(
   ctx: AnyCtx,
-  permission: AdminPermission
-): Promise<boolean> {
+  identity: UserIdentity,
+): Promise<Doc<"staffAccounts"> | null> {
+  const byClerk = await ctx.db
+    .query("staffAccounts")
+    .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
+    .first();
+  if (byClerk !== null) return byClerk;
+
+  const email = normalizedEmail(identity);
+  if (!email) return null;
+  return await ctx.db
+    .query("staffAccounts")
+    .withIndex("by_email", (q) => q.eq("email", email))
+    .first();
+}
+
+/**
+ * Resolves whether an authenticated Clerk identity is a privileged Owner or Staff Admin.
+ * Never requires or provisions a `players` document.
+ */
+export async function resolvePortalPrincipal(ctx: AnyCtx): Promise<AdminPrincipal | null> {
   const identity = await ctx.auth.getUserIdentity();
-  if (!identity) return false;
+  if (!identity) return null;
 
-  if (identity.email && (OWNER_EMAILS.has(identity.email.toLowerCase()) || ADMIN_EMAILS.has(identity.email.toLowerCase()))) {
-    return true; // Root owner/admin holds all permissions
+  const email = normalizedEmail(identity);
+  const ownerEmails = getConfiguredOwnerEmails();
+  const ownerClerkId = await getOwnerClerkId(ctx);
+  const staffAccount = await lookupStaffAccount(ctx, identity);
+  const legacyPlayer = await playerForIdentity(ctx, identity);
+  const legacyPlayerAny = legacyPlayer as (Doc<"players"> & { adminRole?: string }) | null;
+
+  const envOwnerMatch =
+    (ownerClerkId !== null && identity.subject === ownerClerkId) ||
+    (email.length > 0 && ownerEmails.has(email)) ||
+    (legacyPlayerAny?.email !== undefined && ownerEmails.has(legacyPlayerAny.email.toLowerCase()));
+
+  if (
+    envOwnerMatch ||
+    (staffAccount !== null && staffAccount.isActive && staffAccount.role === "owner") ||
+    legacyPlayerAny?.adminRole === "owner"
+  ) {
+    return {
+      identity,
+      clerkId: identity.subject,
+      email: email || legacyPlayerAny?.email,
+      username:
+        staffAccount?.displayName ??
+        legacyPlayer?.username ??
+        identity.name ??
+        identity.nickname ??
+        email ??
+        "Owner",
+      role: "owner",
+      permissions: [...ALL_ADMIN_PERMISSIONS],
+      staffAccountId: staffAccount?._id,
+      _id: legacyPlayer?._id,
+    };
   }
 
-  const ownerId = await getOwnerClerkId(ctx);
-  if (ownerId && identity.subject === ownerId) {
-    return true; // Root owner holds all permissions
-  }
-
-  const player = await playerForIdentity(ctx, identity);
-  if (!player) return false;
-
-  const playerAny = player as any;
-  if (playerAny.adminRole === "owner") return true;
-  if (Array.isArray(playerAny.adminPermissions) && playerAny.adminPermissions.includes(permission)) {
-    return true;
-  }
-
-  // Check systemConfig staff_permissions mapping
+  let configPerms: string[] | undefined;
   try {
-    const systemConfig = await (ctx.db as any)
+    const systemConfig = await ctx.db
       .query("systemConfig")
-      .withIndex("by_key", (q: any) => q.eq("key", "system"))
-      .first();
-    const staffPerms = systemConfig?.staff_permissions?.[identity.subject];
-    if (Array.isArray(staffPerms) && staffPerms.includes(permission)) {
+      .withIndex("by_key", (q) => q.eq("key", "default"))
+      .unique();
+    configPerms = systemConfig?.staff_permissions?.[identity.subject];
+  } catch {
+    configPerms = undefined;
+  }
+
+  if (
+    (staffAccount !== null && staffAccount.isActive && staffAccount.role === "staff_admin") ||
+    legacyPlayerAny?.adminRole === "staff_admin" ||
+    (configPerms !== undefined && configPerms.length > 0)
+  ) {
+    return {
+      identity,
+      clerkId: identity.subject,
+      email: email || legacyPlayerAny?.email,
+      username:
+        staffAccount?.displayName ??
+        legacyPlayer?.username ??
+        identity.name ??
+        identity.nickname ??
+        email ??
+        "Admin",
+      role: "staff_admin",
+      permissions: staffAccount?.permissions ?? configPerms ?? [...DEFAULT_STAFF_PERMISSIONS],
+      staffAccountId: staffAccount?._id,
+      _id: legacyPlayer?._id,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * True if the caller's Clerk identity belongs to an active Staff Admin or Owner account
+ * (either via `staffAccounts` or configured Owner email/Clerk ID).
+ */
+export async function isStaffOrOwnerIdentity(ctx: AnyCtx, identity: UserIdentity): Promise<boolean> {
+  const email = normalizedEmail(identity);
+  if (email && getConfiguredOwnerEmails().has(email)) return true;
+
+  const envOwner = process.env.OWNER_CLERK_ID || process.env.ADMIN_CLERK_ID;
+  if (envOwner && identity.subject === envOwner) return true;
+
+  try {
+    const systemConfig = await ctx.db
+      .query("systemConfig")
+      .withIndex("by_key", (q) => q.eq("key", "default"))
+      .unique();
+    if (systemConfig?.owner_identity && systemConfig.owner_identity === identity.subject) {
+      return true;
+    }
+    if (systemConfig?.staff_permissions?.[identity.subject]?.length) {
       return true;
     }
   } catch {
-    // systemConfig table might not yet exist
+    // ignore
   }
 
-  return false;
+  const staffAccount = await lookupStaffAccount(ctx, identity);
+  return staffAccount !== null && staffAccount.isActive;
 }
 
-/** Requires caller to have a specific scoped administrative permission. */
+export async function requirePlayer(ctx: AnyCtx): Promise<Doc<"players">> {
+  const identity = await requireIdentity(ctx);
+  if (await isStaffOrOwnerIdentity(ctx, identity)) {
+    throw new Error("staff-account-cannot-be-player");
+  }
+  const player = await playerForIdentity(ctx, identity);
+  if (player === null) throw new Error("Player not provisioned");
+  return player;
+}
+
+export async function requireCompletedPlayer(ctx: AnyCtx): Promise<Doc<"players">> {
+  const player = await requirePlayer(ctx);
+  if (player.profileCompleted !== true) {
+    throw new Error("profile-incomplete");
+  }
+  return player;
+}
+
+export async function optionalPlayer(ctx: AnyCtx): Promise<Doc<"players"> | null> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return null;
+  if (await isStaffOrOwnerIdentity(ctx, identity)) return null;
+  return await playerForIdentity(ctx, identity);
+}
+
+export async function isOwner(ctx: AnyCtx): Promise<boolean> {
+  const principal = await resolvePortalPrincipal(ctx);
+  return principal?.role === "owner";
+}
+
+export async function requireOwner(
+  ctx: AnyCtx,
+): Promise<{ identity: UserIdentity; principal: AdminPrincipal; player: Doc<"players"> | null }> {
+  const principal = await resolvePortalPrincipal(ctx);
+  if (!principal || principal.role !== "owner") {
+    throw new Error("unauthorized-owner");
+  }
+  const player = principal._id ? await ctx.db.get("players", principal._id) : null;
+  return { identity: principal.identity, principal, player };
+}
+
+export async function hasAdminPermission(
+  ctx: AnyCtx,
+  permission: AdminPermission,
+): Promise<boolean> {
+  const principal = await resolvePortalPrincipal(ctx);
+  if (!principal) return false;
+  if (principal.role === "owner") return true;
+  return principal.permissions.includes(permission) || principal.permissions.includes("*");
+}
+
 export async function requireAdminPermission(
   ctx: AnyCtx,
-  permission: AdminPermission
-): Promise<{ identity: UserIdentity; player: Doc<"players"> }> {
-  const identity = await requireIdentity(ctx);
-  const allowed = await hasAdminPermission(ctx, permission);
-  if (!allowed) {
-    throw new Error(`ERR_UNAUTHORIZED_PERMISSION_REQUIRED: ${permission}`);
+  permission: AdminPermission,
+): Promise<AdminPrincipal> {
+  const principal = await resolvePortalPrincipal(ctx);
+  if (!principal) throw new Error("unauthorized-admin");
+  if (
+    principal.role !== "owner" &&
+    !principal.permissions.includes(permission) &&
+    !principal.permissions.includes("*")
+  ) {
+    throw new Error(`ERR_INSUFFICIENT_PERMISSIONS: Staff lacks required capability "${permission}".`);
   }
-  const player = await requirePlayer(ctx);
-  return { identity, player };
+  return principal;
 }
 
-/** Check if current user is an admin or owner. */
-export async function requireAdmin(ctx: AnyCtx): Promise<Doc<"players">> {
-  const identity = await requireIdentity(ctx);
-  const player = await requirePlayer(ctx);
-  const ownerId = await getOwnerClerkId(ctx);
-
-  if (identity.email && (OWNER_EMAILS.has(identity.email.toLowerCase()) || ADMIN_EMAILS.has(identity.email.toLowerCase()))) {
-    return player;
+export async function requireAdmin(ctx: AnyCtx): Promise<AdminPrincipal> {
+  const principal = await resolvePortalPrincipal(ctx);
+  if (!principal) {
+    throw new Error("unauthorized-admin");
   }
-
-  if (ownerId && (identity.subject === ownerId || player.clerkId === ownerId)) {
-    return player;
-  }
-
-  const playerAny = player as any;
-  if (playerAny.adminRole === "owner" || playerAny.adminRole === "staff_admin") {
-    return player;
-  }
-  if (Array.isArray(playerAny.adminPermissions) && playerAny.adminPermissions.length > 0) {
-    return player;
-  }
-
-  // Check systemConfig staff_permissions
-  try {
-    const systemConfig = await (ctx.db as any)
-      .query("systemConfig")
-      .withIndex("by_key", (q: any) => q.eq("key", "system"))
-      .first();
-    const staffPerms = systemConfig?.staff_permissions?.[identity.subject];
-    if (Array.isArray(staffPerms) && staffPerms.length > 0) {
-      return player;
-    }
-  } catch {
-    // systemConfig table might not yet exist
-  }
-
-  throw new Error("unauthorized-admin");
+  return principal;
 }

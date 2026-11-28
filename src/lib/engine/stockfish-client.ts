@@ -44,6 +44,7 @@ const ENGINE_INIT_TIMEOUT_BY_BUILD: Record<EngineBuild, number> = {
   sf18: 120_000,
   sf11: 30_000,
 };
+const INIT_READY_TIMEOUT_MS = 30_000;
 const READY_TIMEOUT_MS = 10_000;
 /** `stop` -> `bestmove` was measured at ~180 ms; 4 s is a generous ceiling. */
 const BESTMOVE_GRACE_MS = 4_000;
@@ -159,34 +160,46 @@ export class StockfishEngine {
     }
 
     this.setStatus("loading");
+    let failedBeforeAssignment = false;
     const promise = (async () => {
-      const worker = new Worker(this.url);
-      this.worker = worker;
-      worker.onmessage = (event: MessageEvent<unknown>) => {
-        const line = String(event.data);
-        for (const listener of [...this.lineListeners]) listener(line);
-      };
-      worker.onerror = () => {
-        this.failAll(new EngineUnavailableError("worker-error"));
-      };
-      this.attachProgressPort(worker);
       try {
+        const worker = new Worker(this.url);
+        this.worker = worker;
+        worker.onmessage = (event: MessageEvent<unknown>) => {
+          const line = String(event.data);
+          for (const listener of [...this.lineListeners]) listener(line);
+        };
+        const handleWorkerCrash = () => {
+          this.teardownWorker();
+          this.readyPromise = null;
+          this.failAll(new EngineUnavailableError("worker-error"));
+        };
+        worker.onerror = handleWorkerCrash;
+        worker.onmessageerror = handleWorkerCrash;
+        this.attachProgressPort(worker);
         await this.expect(isUciOk, () => this.send("uci"), ENGINE_INIT_TIMEOUT_BY_BUILD[this.build]);
-        await this.expect(isReadyOk, () => this.send("isready"), READY_TIMEOUT_MS);
+        await this.expect(isReadyOk, () => this.send("isready"), INIT_READY_TIMEOUT_MS);
         this.send("ucinewgame");
-        await this.expect(isReadyOk, () => this.send("isready"), READY_TIMEOUT_MS);
+        await this.expect(isReadyOk, () => this.send("isready"), INIT_READY_TIMEOUT_MS);
         this.appliedMultiPv = null;
         this.appliedSkillLevel = null;
-        this.setStatus("ready");
+        if (!this.disposed) this.setStatus("ready");
       } catch (error) {
+        failedBeforeAssignment = true;
         this.teardownWorker();
         this.readyPromise = null;
-        this.setStatus("error");
+        if (!this.disposed) this.setStatus("error");
         throw error instanceof Error ? error : new EngineUnavailableError();
       }
     })();
-    this.readyPromise = promise;
+    if (!failedBeforeAssignment) {
+      this.readyPromise = promise;
+    }
     return promise;
+  }
+
+  isDisposed(): boolean {
+    return this.disposed;
   }
 
   /**
@@ -290,12 +303,15 @@ export class StockfishEngine {
 
     let stopped = false;
     const startedAt = Date.now();
+    const safeTimeoutMs = Number.isFinite(request.timeoutMs)
+      ? Math.max(50, request.timeoutMs)
+      : 1_000;
     const requestStop = () => {
       if (stopped) return;
       stopped = true;
       this.send("stop");
     };
-    const stopTimer = setTimeout(requestStop, Math.max(50, request.timeoutMs));
+    const stopTimer = setTimeout(requestStop, safeTimeoutMs);
     request.signal?.addEventListener("abort", requestStop, { once: true });
 
     try {
@@ -303,7 +319,7 @@ export class StockfishEngine {
       const line = await this.expect(
         isBestMove,
         () => this.send(`go depth ${Math.max(1, Math.trunc(request.depth))}`),
-        Math.max(50, request.timeoutMs) + BESTMOVE_GRACE_MS,
+        safeTimeoutMs + BESTMOVE_GRACE_MS,
       );
       const parsed = parseBestMove(line);
       return {
@@ -386,6 +402,7 @@ export class StockfishEngine {
     if (worker === null) return;
     worker.onmessage = null;
     worker.onerror = null;
+    worker.onmessageerror = null;
     worker.terminate();
   }
 

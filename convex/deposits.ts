@@ -204,6 +204,7 @@ export const approve = mutation({
       description: `Manual deposit verified & credited (${deposit.paymentMethod ?? "telebirr"})`,
       metadata: JSON.stringify({
         adminId: admin._id,
+        adminClerkId: admin.clerkId,
         code: deposit.code,
         transactionReference: args.transactionReference || deposit.transactionReference,
         verificationNote: args.verificationNote,
@@ -215,6 +216,7 @@ export const approve = mutation({
     await ctx.db.patch(deposit._id, {
       status: "approved",
       reviewedBy: admin._id,
+      reviewedByClerkId: admin.clerkId,
       reviewedAt: now,
       verificationNote: args.verificationNote?.trim() || deposit.verificationNote,
       transactionReference:
@@ -503,6 +505,7 @@ export const reject = mutation({
       rejectionReason: reason,
       verificationNote: args.verificationNote?.trim() || undefined,
       reviewedBy: admin._id,
+      reviewedByClerkId: admin.clerkId,
       reviewedAt: now,
     });
 
@@ -611,7 +614,14 @@ export const listAdminDeposits = query({
           ? await ctx.storage.getUrl(d.screenshotId)
           : null;
         let reviewerName: string | undefined;
-        if (d.reviewedBy) {
+        if (d.reviewedByClerkId) {
+          const staff = await ctx.db
+            .query("staffAccounts")
+            .withIndex("by_clerkId", (q) => q.eq("clerkId", d.reviewedByClerkId!))
+            .first();
+          reviewerName = staff?.displayName;
+        }
+        if (!reviewerName && d.reviewedBy) {
           const reviewer = await ctx.db.get(d.reviewedBy);
           reviewerName = reviewer?.username;
         }

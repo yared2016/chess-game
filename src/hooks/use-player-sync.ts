@@ -1,37 +1,51 @@
+// src/hooks/use-player-sync.ts
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useConvexAuth, useMutation } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { useUiStore } from "@/lib/stores/ui-store";
 
 /**
- * FR-3 / §E.1 step 5. Calls `players.ensurePlayer` exactly once per session.
- *
- * Gated on `useConvexAuth().isAuthenticated`, NOT Clerk's `isSignedIn`:
- * `isAuthenticated` means the Convex server has already validated the token, so
- * the mutation cannot race the first token exchange.
- *
- * The mutation is idempotent, so a duplicate call would be harmless; the ref is
- * there to avoid the pointless round-trip, and it resets on sign-out so a second
- * account in the same tab is provisioned too.
+ * Provisions a `players` document ONLY for player / unregistered accounts.
+ * Admin and Owner accounts never create or sync player records.
  */
 export function usePlayerSync(): void {
   const { isAuthenticated } = useConvexAuth();
+  const session = useQuery(api.staff.getPortalSession, isAuthenticated ? {} : "skip");
   const ensurePlayer = useMutation(api.players.ensurePlayer);
-  const sent = useRef(false);
+  const ensureStarted = useRef(false);
 
   useEffect(() => {
     if (!isAuthenticated) {
-      sent.current = false;
+      ensureStarted.current = false;
       return;
     }
-    if (sent.current) return;
-    sent.current = true;
+    if (!session) return;
+    if (session.role === "owner" || session.role === "staff_admin") return;
+    if (ensureStarted.current) return;
 
+    ensureStarted.current = true;
     ensurePlayer({}).catch((error: unknown) => {
-      // Allow a retry on the next auth transition rather than wedging the session.
-      sent.current = false;
+      ensureStarted.current = false;
       console.error("[player-sync] ensurePlayer failed", error);
     });
-  }, [isAuthenticated, ensurePlayer]);
+  }, [isAuthenticated, session, ensurePlayer]);
+
+  const settings = useQuery(
+    api.players.me,
+    isAuthenticated && session?.role === "player" ? {} : "skip",
+  );
+
+  useEffect(() => {
+    if (!settings) return;
+    useUiStore.getState().hydrateFromServer({
+      boardView: settings.boardView,
+      roomPreset: settings.roomPreset,
+      roomColors: settings.roomColors ?? null,
+      boardFlipEnabled: settings.boardFlipEnabled,
+      qualityTier: settings.qualityTier,
+      postFxEnabled: settings.postFxEnabled,
+    });
+  }, [settings]);
 }

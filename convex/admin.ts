@@ -34,10 +34,12 @@ export const platformStats = query({
     const withdrawals = await ctx.db.query("withdrawals").withIndex("by_status", (q) => q.eq("status", "completed")).collect();
     const totalWithdrawals = withdrawals.reduce((sum, w) => sum + w.amount, 0);
 
-    const adminWallet = await ctx.db
-      .query("wallets")
-      .withIndex("by_userId", (q) => q.eq("userId", adminPlayer._id))
-      .unique();
+    const adminWallet = adminPlayer._id
+      ? await ctx.db
+          .query("wallets")
+          .withIndex("by_userId", (q) => q.eq("userId", adminPlayer._id!))
+          .unique()
+      : null;
 
     // Sort recent commissions desc
     const sortedCommissions = commissions.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
@@ -88,18 +90,22 @@ export const syncCommissionsToWallet = mutation({
   args: {},
   handler: async (ctx) => {
     const adminPlayer = await requireAdmin(ctx);
+    const adminPlayerId = adminPlayer._id;
+    if (!adminPlayerId) {
+      throw new Error("owner-player-wallet-unavailable");
+    }
 
     const commissions = await ctx.db.query("commissions").collect();
     const totalCommission = commissions.reduce((sum, c) => sum + c.amount, 0);
 
     let adminWallet = await ctx.db
       .query("wallets")
-      .withIndex("by_userId", (q) => q.eq("userId", adminPlayer._id))
+      .withIndex("by_userId", (q) => q.eq("userId", adminPlayerId))
       .unique();
 
     if (!adminWallet) {
       await ctx.db.insert("wallets", {
-        userId: adminPlayer._id,
+        userId: adminPlayerId,
         availableBalance: totalCommission,
         lockedBalance: 0,
         totalDeposited: 0,
@@ -1179,6 +1185,7 @@ export const getPlayerDetails = query({
       auditHistory: auditLogs.map((log) => ({
         _id: log._id,
         adminId: log.adminId,
+        adminClerkId: log.adminClerkId,
         action: log.action,
         reason: log.reason,
         amountSantims: log.amountSantims,

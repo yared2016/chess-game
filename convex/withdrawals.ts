@@ -176,6 +176,7 @@ export const complete = mutation({
       transferReference: transferRef,
       verificationNote: args.verificationNote?.trim() || undefined,
       reviewedBy: admin._id,
+      reviewedByClerkId: admin.clerkId,
       completedAt: now,
     });
 
@@ -193,6 +194,7 @@ export const complete = mutation({
       description: `Manual withdrawal payout executed (Ref: ${transferRef})`,
       metadata: JSON.stringify({
         adminId: admin._id,
+        adminClerkId: admin.clerkId,
         transferReference: transferRef,
         verificationNote: args.verificationNote,
       }),
@@ -257,6 +259,7 @@ export const reject = mutation({
       rejectionReason: reason,
       verificationNote: args.verificationNote?.trim() || undefined,
       reviewedBy: admin._id,
+      reviewedByClerkId: admin.clerkId,
       completedAt: now,
     });
 
@@ -274,6 +277,7 @@ export const reject = mutation({
       description: `Withdrawal hold released: ${reason}`,
       metadata: JSON.stringify({
         adminId: admin._id,
+        adminClerkId: admin.clerkId,
         reason,
         verificationNote: args.verificationNote,
       }),
@@ -354,7 +358,14 @@ export const listAdminWithdrawals = query({
       filtered.map(async (w) => {
         const player = await ctx.db.get(w.userId);
         let reviewerName: string | undefined;
-        if (w.reviewedBy) {
+        if (w.reviewedByClerkId) {
+          const staff = await ctx.db
+            .query("staffAccounts")
+            .withIndex("by_clerkId", (q) => q.eq("clerkId", w.reviewedByClerkId!))
+            .first();
+          reviewerName = staff?.displayName;
+        }
+        if (!reviewerName && w.reviewedBy) {
           const reviewer = await ctx.db.get(w.reviewedBy);
           reviewerName = reviewer?.username;
         }

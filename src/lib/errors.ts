@@ -119,6 +119,20 @@ export const CONVEX_ERROR_CODES = [
   "duplicate-reference",
   "payout-account-required",
   "transfer-reference-required",
+  "owner-player-wallet-unavailable",
+  "staff-account-cannot-be-player",
+  "unauthorized-owner",
+  "cannot-detach-legacy-player-with-nonzero-balance",
+  "cannot-detach-legacy-player-with-active-game",
+  "clerk-id-required",
+  "display-name-required",
+  "cannot-downgrade-owner-account",
+  "staff-account-not-found",
+  "cannot-suspend-owner",
+  "solvency-multiplier-must-be-at-least-10000-bps",
+  "operating-buffer-cannot-be-negative",
+  "channel-not-found",
+  "ERR_OD04_CBE_BIRR_DISABLED: CBE Birr remains disabled per OD-04.",
 ] as const;
 
 export type ConvexErrorCode = (typeof CONVEX_ERROR_CODES)[number];
@@ -227,6 +241,20 @@ export const COPY: Record<ConvexErrorCode, string> = {
   "duplicate-reference": "This transaction reference has already been submitted.",
   "payout-account-required": "Payout account or phone number is required.",
   "transfer-reference-required": "Transfer reference number is required to confirm payout.",
+  "owner-player-wallet-unavailable": "Platform owner accounts do not have a player wallet.",
+  "staff-account-cannot-be-player": "Admin and Owner accounts cannot join or play in player spaces.",
+  "unauthorized-owner": "You do not have platform owner permissions.",
+  "cannot-detach-legacy-player-with-nonzero-balance": "Clear the legacy player wallet balance before detaching this profile.",
+  "cannot-detach-legacy-player-with-active-game": "Finish any active match on the legacy player profile before detaching it.",
+  "clerk-id-required": "A Clerk user ID is required for this staff account.",
+  "display-name-required": "Display name is required for this staff account.",
+  "cannot-downgrade-owner-account": "The platform owner account cannot be downgraded.",
+  "staff-account-not-found": "That staff account record could not be found.",
+  "cannot-suspend-owner": "The platform owner account cannot be suspended.",
+  "solvency-multiplier-must-be-at-least-10000-bps": "Solvency reserve ratio must be at least 100.00% (10,000 bps).",
+  "operating-buffer-cannot-be-negative": "Minimum operating buffer cannot be negative.",
+  "channel-not-found": "Payment channel configuration could not be found.",
+  "ERR_OD04_CBE_BIRR_DISABLED: CBE Birr remains disabled per OD-04.": "CBE Birr remains permanently disabled by governance policy.",
 };
 
 /**

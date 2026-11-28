@@ -9,7 +9,18 @@ async function signUpAdmin(t: ReturnType<typeof makeTest>, username: string = "a
     email: "yaredusk0@gmail.com",
     pictureUrl: `https://img.clerk.com/${username}.png`,
   };
-  const id = await t.withIdentity(identity).mutation(api.players.ensurePlayer, {});
+  const id = await t.run(async (ctx) =>
+    ctx.db.insert("staffAccounts", {
+      clerkId: identity.subject,
+      email: identity.email,
+      displayName: username,
+      role: "owner",
+      permissions: ["manage_feedback"],
+      isActive: true,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }),
+  );
   return { id, identity };
 }
 
