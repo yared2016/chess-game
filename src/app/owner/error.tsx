@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import { Crown, RefreshCw, LogIn } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 
 export default function OwnerPortalError({
   error,
@@ -15,6 +14,19 @@ export default function OwnerPortalError({
   useEffect(() => {
     console.error("[owner-portal-error]", error);
   }, [error]);
+
+  const handleRetry = () => {
+    reset();
+    if (typeof window !== "undefined") {
+      window.location.reload();
+    }
+  };
+
+  const handleGoSignIn = () => {
+    if (typeof window !== "undefined") {
+      window.location.assign("/owner/sign-in");
+    }
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
@@ -29,12 +41,12 @@ export default function OwnerPortalError({
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button size="sm" onClick={reset} className="gap-1.5">
-            <RefreshCw className="size-3.5" /> Retry
+          <Button size="sm" onClick={handleRetry} className="gap-1.5">
+            <RefreshCw className="size-3.5" /> Reload Page
           </Button>
-          <Link href="/owner/sign-in" className={buttonVariants({ variant: "outline", size: "sm" })}>
-            <LogIn className="size-3.5 mr-1.5" /> Owner Sign In
-          </Link>
+          <Button size="sm" variant="outline" onClick={handleGoSignIn} className="gap-1.5">
+            <LogIn className="size-3.5" /> Owner Sign In
+          </Button>
         </div>
       </div>
     </div>
