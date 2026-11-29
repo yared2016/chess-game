@@ -109,6 +109,7 @@ export function PortalShell<T extends string>({
         {session.role === "owner" && (
           <Link
             href={isOwnerPortal ? "/admin" : "/owner"}
+            prefetch={false}
             className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           >
             <span>{isOwnerPortal ? "Open Staff Admin Console" : "Back to Owner Dashboard"}</span>

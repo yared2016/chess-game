@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAiStore } from "@/lib/stores/ai-store";
 import { useUiStore } from "@/lib/stores/ui-store";
+import type { EngineBuild } from "@/lib/constants";
 import type { EngineStatus } from "@/lib/types";
 import {
   acquireEngine,
@@ -21,11 +22,43 @@ import {
 
 let fallbackToastShown = false;
 
-/** Remembers whether sf18 failed in this browser tab so future games boot sf11 directly. */
+const SF18_FALLBACK_STORAGE_KEY = "abaychess:sf18-fallback-v1";
+const SF18_FALLBACK_TTL_MS = 24 * 60 * 60 * 1000;
+
+function readPersistedSf18Fallback(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(SF18_FALLBACK_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { ts?: unknown };
+    if (typeof parsed.ts === "number" && Date.now() - parsed.ts < SF18_FALLBACK_TTL_MS) {
+      return true;
+    }
+    window.localStorage.removeItem(SF18_FALLBACK_STORAGE_KEY);
+  } catch {
+    // Private browsing or blocked storage
+  }
+  return false;
+}
+
+function markSf18Failed(): void {
+  sf18Failed = true;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SF18_FALLBACK_STORAGE_KEY, JSON.stringify({ ts: Date.now() }));
+  } catch {
+    // Ignore storage quota / security errors
+  }
+}
+
+/** Remembers whether sf18 failed in this browser so future games/reloads boot sf11 directly. */
 let sf18Failed = false;
 const inflightSwaps = new WeakMap<StockfishEngine, Promise<StockfishEngine>>();
 
 export function acquirePreferredEngine(): StockfishEngine {
+  if (!sf18Failed && readPersistedSf18Fallback()) {
+    sf18Failed = true;
+  }
   return acquireEngine(sf18Failed ? "sf11" : undefined);
 }
 
@@ -41,13 +74,13 @@ export function bootEngineWithFallback(engine: StockfishEngine): Promise<void> {
     // If sf18 is still the active shared engine (not unmounted cleanly via releaseEngine),
     // or if sf18Failed was triggered for this engine, switch the shared singleton to sf11.
     if (shared === engine) {
-      sf18Failed = true;
+      markSf18Failed();
       const next = swapSharedEngine("sf11");
       void next.init().catch(() => undefined);
       return;
     }
     if (shared !== null && shared.build === "sf11") {
-      sf18Failed = true;
+      markSf18Failed();
       void shared.init().catch(() => undefined);
       return;
     }
@@ -59,7 +92,7 @@ function swapToSf11(failedEngine: StockfishEngine): Promise<StockfishEngine> {
   const existing = inflightSwaps.get(failedEngine);
   if (existing) return existing;
 
-  sf18Failed = true;
+  markSf18Failed();
   const task = (async () => {
     const shared = peekSharedEngine();
     if (shared === failedEngine || shared === null || shared.build === "sf18") {
@@ -118,6 +151,18 @@ export function retryEngineInstance(
 export function resetEngineSessionForTest(): void {
   fallbackToastShown = false;
   sf18Failed = false;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(SF18_FALLBACK_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function clearInMemoryEngineFallbackForTest(): void {
+  fallbackToastShown = false;
+  sf18Failed = false;
 }
 
 export function getEngineFallbackStateForTest(): { sf18Failed: boolean; fallbackToastShown: boolean } {
@@ -152,7 +197,13 @@ export function useStockfish(enabled: boolean): UseStockfish {
   useEffect(() => {
     if (!enabled) return;
 
-    const publish = (status: EngineStatus) => {
+    const publishFor = (build: EngineBuild) => (status: EngineStatus) => {
+      // Suppress transient "error" while sf18 hands off automatically to sf11; only
+      // surface "error" if the compatibility engine (sf11) itself cannot run.
+      if (status === "error" && build === "sf18") {
+        useAiStore.getState().setEngineStatus("loading");
+        return;
+      }
       useAiStore.getState().setEngineStatus(status);
     };
     const publishProgress = (progress: EngineProgress) => {
@@ -162,6 +213,7 @@ export function useStockfish(enabled: boolean): UseStockfish {
     let detach: (() => void) | null = null;
     const attach = (engine: StockfishEngine) => {
       engineRef.current = engine;
+      const publish = publishFor(engine.build);
       const initialStatus = engine.getStatus();
       publish(engine.build === "sf11" && sf18Failed && initialStatus === "idle" ? "loading" : initialStatus);
       useUiStore.getState().setEngineBuild(engine.build);

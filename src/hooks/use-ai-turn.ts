@@ -258,6 +258,7 @@ async function runAiTurn(input: RunAiTurnInput): Promise<void> {
   }
 
   // 2. The agent turn.
+  const agentStartedAt = Date.now();
   store.setPhase("agent");
   let move: string | null = null;
   let commentary = "";
@@ -309,7 +310,10 @@ async function runAiTurn(input: RunAiTurnInput): Promise<void> {
     // It gets what is LEFT of the turn budget, not a second full `searchTimeoutMs`,
     // and at Skill Level 20 it is skipped entirely — `fallbackSearchBudgetMs` explains
     // both, and `selectCandidate` already returns rank 1 there.
-    const budgetMs = fallbackSearchBudgetMs(difficulty, AI_ROUTE_TIMEOUT_MS - (Date.now() - startedAt));
+    const budgetMs = fallbackSearchBudgetMs(
+      difficulty,
+      AI_ROUTE_TIMEOUT_MS - (Date.now() - agentStartedAt),
+    );
     const engineMove =
       budgetMs === null
         ? null

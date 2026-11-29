@@ -8,6 +8,7 @@ import {
 import {
   acquirePreferredEngine,
   bootEngineWithFallback,
+  clearInMemoryEngineFallbackForTest,
   getEngineFallbackStateForTest,
   resetEngineSessionForTest,
   retryEngineInstance,
@@ -27,6 +28,7 @@ class ControlledWorker {
   onmessageerror: ErrorHandler = null;
   terminated = false;
   posted: unknown[] = [];
+  progressPort: MessagePort | null = null;
 
   constructor(public readonly url: string) {
     if (ControlledWorker.constructError) {
@@ -37,6 +39,10 @@ class ControlledWorker {
 
   postMessage(data: unknown): void {
     this.posted.push(data);
+    if (typeof data === "object" && data !== null && "progressPort" in data) {
+      this.progressPort = (data as { progressPort: MessagePort }).progressPort;
+      return;
+    }
     if (typeof data !== "string") return;
     const mode = ControlledWorker.modeByUrl[this.url] ?? "ok";
 
@@ -224,6 +230,53 @@ describe("StockfishEngine crash & retry recovery", () => {
       expect(getEngineFallbackStateForTest().sf18Failed).toBe(true);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("bails out of slow sf18 at 5s when progress is under 25% and persists across reloads", async () => {
+    vi.useFakeTimers();
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      },
+    });
+    try {
+      ControlledWorker.modeByUrl["/stockfish/sf18/stockfish-18-lite-single.js"] = "hang-init";
+      ControlledWorker.modeByUrl["/stockfish/sf11/stockfish.js"] = "ok";
+
+      const sf18 = acquirePreferredEngine();
+      const bootPromise = bootEngineWithFallback(sf18);
+      await vi.advanceTimersByTimeAsync(5_100);
+
+      const sf18Worker = ControlledWorker.instances[0];
+      expect(sf18Worker?.progressPort).not.toBeNull();
+      sf18Worker!.progressPort!.postMessage({
+        percent: 0.05,
+        loaded: 360_000,
+        total: 7_295_411,
+      });
+
+      await vi.advanceTimersByTimeAsync(20);
+      await bootPromise;
+
+      expect(acquirePreferredEngine().build).toBe("sf11");
+      expect(store.size).toBe(1);
+
+      // Simulate a fresh page reload (clears RAM flag + shared engine, keeps localStorage)
+      disposeSharedEngine();
+      clearInMemoryEngineFallbackForTest();
+      const afterReload = acquirePreferredEngine();
+      expect(afterReload.build).toBe("sf11");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
     }
   });
 });

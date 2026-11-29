@@ -48,6 +48,12 @@ const READY_TIMEOUT_MS = 10_000;
 const BESTMOVE_GRACE_MS = 4_000;
 /** How long a released engine lingers before `terminate()` (StrictMode remount). */
 export const ENGINE_DISPOSE_DELAY_MS = 400;
+/**
+ * If sf18 streams progress events showing <25% downloaded after 5s (e.g. ~74 KB/s),
+ * switch to sf11 immediately instead of burning all 15s before falling back.
+ */
+const SF18_SLOW_CHECK_MS = 5_000;
+const SF18_MIN_PROGRESS_AT_CHECK = 0.25;
 
 export interface SearchRequest {
   fen: string;
@@ -97,6 +103,7 @@ interface Pending {
 export class StockfishEngine {
   private worker: Worker | null = null;
   private readyPromise: Promise<void> | null = null;
+  private initStartedAt: number | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly lineListeners = new Set<LineListener>();
   private readonly statusListeners = new Set<StatusListener>();
@@ -158,6 +165,7 @@ export class StockfishEngine {
     }
 
     this.setStatus("loading");
+    this.initStartedAt = Date.now();
     let failedBeforeAssignment = false;
     const promise = (async () => {
       try {
@@ -168,6 +176,7 @@ export class StockfishEngine {
           for (const listener of [...this.lineListeners]) listener(line);
         };
         const handleWorkerCrash = () => {
+          this.initStartedAt = null;
           this.teardownWorker();
           this.readyPromise = null;
           this.failAll(new EngineUnavailableError("worker-error"));
@@ -176,6 +185,7 @@ export class StockfishEngine {
         worker.onmessageerror = handleWorkerCrash;
         this.attachProgressPort(worker);
         await this.expect(isUciOk, () => this.send("uci"), ENGINE_INIT_TIMEOUT_BY_BUILD[this.build]);
+        this.initStartedAt = null;
         await this.expect(isReadyOk, () => this.send("isready"), INIT_READY_TIMEOUT_MS);
         this.send("ucinewgame");
         await this.expect(isReadyOk, () => this.send("isready"), INIT_READY_TIMEOUT_MS);
@@ -184,6 +194,7 @@ export class StockfishEngine {
         if (!this.disposed) this.setStatus("ready");
       } catch (error) {
         failedBeforeAssignment = true;
+        this.initStartedAt = null;
         this.teardownWorker();
         this.readyPromise = null;
         if (!this.disposed) this.setStatus("error");
@@ -265,6 +276,15 @@ export class StockfishEngine {
         if (progress === null) return;
         this.lastProgress = progress;
         for (const listener of [...this.progressListeners]) listener(progress);
+        if (
+          this.initStartedAt !== null &&
+          progress.totalBytes > 0 &&
+          Date.now() - this.initStartedAt >= SF18_SLOW_CHECK_MS &&
+          progress.loadedBytes / progress.totalBytes < SF18_MIN_PROGRESS_AT_CHECK
+        ) {
+          this.initStartedAt = null;
+          this.failAll(new EngineUnavailableError("stockfish-slow-sf18"));
+        }
       };
       worker.postMessage({ progressPort: channel.port2 }, [channel.port2]);
     } catch {
