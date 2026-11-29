@@ -230,32 +230,50 @@ export function MatchSeatView({
       className={className}
       seat={seat}
       line={
+        loading ? (
+          <span
+            aria-hidden
+            className="inline-block h-4 w-72 max-w-full rounded bg-secondary align-middle motion-safe:animate-pulse"
+          />
+        ) : myRating === null ? (
+          `Rated online matchmaking. Someone near your rating first; widens every ${WIDEN_SECONDS}s.`
+        ) : (
+          `Rated online match near ${formatRating(myRating)}. Widens every ${WIDEN_SECONDS}s.`
+        )
+      }
+      action={
         <>
-          <span className="block mb-3">
-            {loading ? (
-              <span
-                aria-hidden
-                className="inline-block h-4 w-72 max-w-full rounded bg-secondary align-middle motion-safe:animate-pulse"
-              />
-            ) : myRating === null ? (
-              `Rated online matchmaking. Someone near your rating first; widens every ${WIDEN_SECONDS}s.`
-            ) : (
-              `Rated online match near ${formatRating(myRating)}. Widens every ${WIDEN_SECONDS}s.`
-            )}
-          </span>
-
+          <Button
+            size="lg"
+            variant={primary ? "default" : "outline"}
+            onClick={onFind}
+            disabled={
+              pending ||
+              disabled ||
+              (selectedStake > 0 && availableBal < selectedStake) ||
+              (isCustom && selectedStake < 10)
+            }
+            title={disabled ? disabledReason : undefined}
+            className="min-w-40 cursor-pointer py-2 font-bold text-xs"
+          >
+            {pending ? "Joining Queue…" : "Find a match"}
+          </Button>
+          {disabled && disabledReason ? <SeatReason>{disabledReason}</SeatReason> : null}
+        </>
+      }
+    >
+      {(onTimeControlChange || onStakeChange) && (
+        <div className="grid w-full gap-4">
           {onTimeControlChange && (
-            <div className="mb-4">
-              <TimeControlPicker
-                selectedKey={selectedTimeControlKey}
-                onChange={onTimeControlChange}
-                disabled={pending || disabled}
-              />
-            </div>
+            <TimeControlPicker
+              selectedKey={selectedTimeControlKey}
+              onChange={onTimeControlChange}
+              disabled={pending || disabled}
+            />
           )}
 
           {onStakeChange && (
-            <div className="mb-4 space-y-2">
+            <div className="space-y-2">
               <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">
                 Select ETB Match Stake
               </span>
@@ -270,7 +288,7 @@ export function MatchSeatView({
                     }}
                     disabled={tier > 0 && availableBal < tier}
                     className={cn(
-                      "rounded-xl px-3 py-1.5 text-xs font-bold transition-all",
+                      "rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer",
                       !isCustom && selectedStake === tier
                         ? "bg-primary text-primary-foreground shadow-xs font-extrabold"
                         : "bg-secondary hover:bg-secondary/80 text-foreground",
@@ -289,7 +307,7 @@ export function MatchSeatView({
                     if (!isNaN(parsed) && parsed >= 10) onStakeChange(parsed);
                   }}
                   className={cn(
-                    "rounded-xl px-3 py-1.5 text-xs font-bold transition-all",
+                    "rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer",
                     isCustom
                       ? "bg-emerald-600 text-white shadow-xs font-extrabold"
                       : "bg-secondary hover:bg-secondary/80 text-foreground"
@@ -325,29 +343,9 @@ export function MatchSeatView({
               )}
             </div>
           )}
-        </>
-      }
-      action={
-        <>
-          <Button
-            size="lg"
-            variant={primary ? "default" : "outline"}
-            onClick={onFind}
-            disabled={
-              pending ||
-              disabled ||
-              (selectedStake > 0 && availableBal < selectedStake) ||
-              (isCustom && selectedStake < 10)
-            }
-            title={disabled ? disabledReason : undefined}
-            className="min-w-40 cursor-pointer py-2 font-bold text-xs"
-          >
-            {pending ? "Joining Queue…" : "Find a match"}
-          </Button>
-          {disabled && disabledReason ? <SeatReason>{disabledReason}</SeatReason> : null}
-        </>
-      }
-    />
+        </div>
+      )}
+    </SeatPanel>
   );
 }
 
@@ -489,235 +487,236 @@ export function DirectChallengeSeatView({
       className={className}
       seat={seat}
       line={
-        <div className="space-y-4">
-          <p className="text-xs text-muted-foreground">
-            Search any registered player by <strong>username</strong> or <strong>email</strong> to play a direct staked or casual game.
-          </p>
-
-          {/* Recent Declined Notification Banner */}
-          {recentlyDeclined && recentlyDeclined._id !== dismissedDeclinedId && (
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 flex items-center justify-between text-xs animate-in fade-in">
-              <div>
-                <p className="font-bold text-amber-500">Challenge Declined</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {recentlyDeclined.toPlayer?.username ?? "Player"} declined your challenge. Any staked ETB has been refunded.
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs font-semibold px-2"
-                onClick={() => setDismissedDeclinedId(recentlyDeclined._id)}
-              >
-                Dismiss
-              </Button>
+        <>
+          Search any registered player by <strong>username</strong> or <strong>email</strong> to play a direct staked or casual game.
+        </>
+      }
+      action={null}
+    >
+      <div className="w-full space-y-4">
+        {/* Recent Declined Notification Banner */}
+        {recentlyDeclined && recentlyDeclined._id !== dismissedDeclinedId && (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs animate-in fade-in">
+            <div>
+              <p className="font-bold text-amber-500">Challenge Declined</p>
+              <p className="text-[11px] text-muted-foreground">
+                {recentlyDeclined.toPlayer?.username ?? "Player"} declined your challenge. Any staked ETB has been refunded.
+              </p>
             </div>
-          )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 text-xs font-semibold px-2 cursor-pointer"
+              onClick={() => setDismissedDeclinedId(recentlyDeclined._id)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        )}
 
-          {/* Active Pending Outgoing Challenge Banner with 10-Minute Timer */}
-          {activeOutgoing && (
-            <div className="rounded-2xl border border-primary/30 bg-primary/10 p-3.5 space-y-2.5 animate-in fade-in">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Clock className="size-4 text-primary animate-pulse" />
-                  <span className="text-xs font-bold text-foreground">
-                    Challenge sent to {activeOutgoing.toPlayer?.username}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {activeOutgoing.timeControlKey && (
-                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-background/60 border border-primary/20 text-foreground">
-                      ⏱️ {POPULAR_TIME_CONTROLS.find((tc) => tc.key === activeOutgoing.timeControlKey)?.label ?? activeOutgoing.timeControlKey}
-                    </span>
-                  )}
-                  <span className="text-xs font-bold text-primary">
-                    {activeOutgoing.stake ? `${activeOutgoing.stake} ETB` : "Free"}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>Awaiting acceptance...</span>
-                <span className={cn("font-mono text-[11px] px-2 py-0.5 rounded-md border shadow-xs transition-colors", getCountdownBadgeStyle(remainingMs))}>
-                  Expires in {formatCountdown(remainingMs)}
+        {/* Active Pending Outgoing Challenge Banner with 10-Minute Timer */}
+        {activeOutgoing && (
+          <div className="rounded-2xl border border-primary/30 bg-primary/10 p-3.5 space-y-2.5 animate-in fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock className="size-4 shrink-0 text-primary animate-pulse" />
+                <span className="text-xs font-bold text-foreground truncate">
+                  Challenge sent to {activeOutgoing.toPlayer?.username}
                 </span>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleCancelChallenge(activeOutgoing._id)}
-                className="h-8 text-xs font-semibold w-full hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30 transition-colors"
-              >
-                Cancel Challenge & Refund
-              </Button>
-            </div>
-          )}
-
-          {/* Search Input */}
-          {!activeOutgoing && (
-            <div className="space-y-2">
-              <div className="relative">
-                <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Type username or email (e.g. marco, user@gmail.com)..."
-                  className="w-full h-10 rounded-xl border border-input bg-background pl-9 pr-3 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                />
+              <div className="flex items-center gap-2">
+                {activeOutgoing.timeControlKey && (
+                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-background/60 border border-primary/20 text-foreground">
+                    ⏱️ {POPULAR_TIME_CONTROLS.find((tc) => tc.key === activeOutgoing.timeControlKey)?.label ?? activeOutgoing.timeControlKey}
+                  </span>
+                )}
+                <span className="text-xs font-bold text-primary">
+                  {activeOutgoing.stake ? `${activeOutgoing.stake} ETB` : "Free"}
+                </span>
               </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span>Awaiting acceptance...</span>
+              <span className={cn("font-mono text-[11px] px-2 py-0.5 rounded-md border shadow-xs transition-colors", getCountdownBadgeStyle(remainingMs))}>
+                Expires in {formatCountdown(remainingMs)}
+              </span>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleCancelChallenge(activeOutgoing._id)}
+              className="h-8 text-xs font-semibold w-full cursor-pointer hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30 transition-colors"
+            >
+              Cancel Challenge & Refund
+            </Button>
+          </div>
+        )}
 
-              {/* Search Results List */}
-              {searchQuery.trim().length >= 2 && !selectedPlayer && (
-                <div className="rounded-2xl border border-border bg-card p-2 shadow-sm space-y-1 max-h-48 overflow-y-auto">
-                  {!searchResults || searchResults.length === 0 ? (
-                    <p className="text-xs text-muted-foreground p-3 text-center">
-                      No players matching &quot;{searchQuery}&quot; found.
-                    </p>
-                  ) : (
-                    searchResults.map((player: any) => (
-                      <div
-                        key={player._id}
-                        onClick={() => setSelectedPlayer(player)}
-                        className={`flex items-center justify-between p-2 rounded-xl cursor-pointer transition-colors ${
-                          selectedPlayer?._id === player._id
-                            ? "bg-primary/15 border border-primary/30"
-                            : "hover:bg-muted/50"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Avatar className="size-7">
-                            <AvatarImage src={player.avatarUrl} alt={player.username} />
-                            <AvatarFallback className="text-xs font-bold">
-                              {initials(player.username)}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div>
-                            <p className="text-xs font-bold text-foreground">{player.username}</p>
-                            <p className="text-[10px] text-muted-foreground font-mono">
-                              Rating: {formatRating(player.ratingHuman)}
-                            </p>
-                          </div>
-                        </div>
-                        <Button size="xs" variant={selectedPlayer?._id === player._id ? "default" : "outline"}>
-                          {selectedPlayer?._id === player._id ? "Selected" : "Pick"}
-                        </Button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
+        {/* Search Input */}
+        {!activeOutgoing && (
+          <div className="space-y-3">
+            <div className="relative">
+              <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Type username or email (e.g. marco, user@gmail.com)..."
+                className="w-full h-10 rounded-xl border border-input bg-background pl-9 pr-3 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
 
-              {/* Selected Player Details & Stake Picker */}
-              {selectedPlayer && (
-                <div className="rounded-2xl border border-border bg-muted/30 p-3.5 space-y-3 animate-in fade-in">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground">
-                      Challenging: <strong>{selectedPlayer.username}</strong>
-                    </span>
-                    <button
-                      onClick={() => setSelectedPlayer(null)}
-                      className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+            {/* Search Results List */}
+            {searchQuery.trim().length >= 2 && !selectedPlayer && (
+              <div className="rounded-2xl border border-border bg-card p-2 shadow-sm space-y-1 max-h-48 overflow-y-auto">
+                {!searchResults || searchResults.length === 0 ? (
+                  <p className="text-xs text-muted-foreground p-3 text-center">
+                    No players matching &quot;{searchQuery}&quot; found.
+                  </p>
+                ) : (
+                  searchResults.map((player: any) => (
+                    <div
+                      key={player._id}
+                      onClick={() => setSelectedPlayer(player)}
+                      className={`flex items-center justify-between gap-2 p-2 rounded-xl cursor-pointer transition-colors ${
+                        selectedPlayer?._id === player._id
+                          ? "bg-primary/15 border border-primary/30"
+                          : "hover:bg-muted/50"
+                      }`}
                     >
-                      Change
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar className="size-7 shrink-0">
+                          <AvatarImage src={player.avatarUrl} alt={player.username} />
+                          <AvatarFallback className="text-xs font-bold">
+                            {initials(player.username)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-foreground truncate">{player.username}</p>
+                          <p className="text-[10px] text-muted-foreground font-mono">
+                            Rating: {formatRating(player.ratingHuman)}
+                          </p>
+                        </div>
+                      </div>
+                      <Button size="xs" variant={selectedPlayer?._id === player._id ? "default" : "outline"} className="shrink-0">
+                        {selectedPlayer?._id === player._id ? "Selected" : "Pick"}
+                      </Button>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* Selected Player Details & Stake Picker */}
+            {selectedPlayer && (
+              <div className="rounded-2xl border border-border bg-muted/30 p-3.5 space-y-3 animate-in fade-in">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground truncate">
+                    Challenging: <strong>{selectedPlayer.username}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlayer(null)}
+                    className="text-xs text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                  >
+                    Change
+                  </button>
+                </div>
+
+                {/* Time Control Selector */}
+                <div className="pt-1">
+                  <TimeControlPicker
+                    selectedKey={selectedTimeControl}
+                    onChange={setSelectedTimeControl}
+                    disabled={isSubmitting}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-bold text-muted-foreground uppercase">
+                    Select Match Stake
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[0, 10, 25, 50, 100].map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => {
+                          setIsCustomStake(false);
+                          setChallengeStake(s);
+                        }}
+                        disabled={s > 0 && (balance?.available ?? 0) < s}
+                        className={`rounded-xl px-2.5 py-1 text-xs font-bold transition-all cursor-pointer ${
+                          !isCustomStake && challengeStake === s
+                            ? "bg-primary text-primary-foreground font-extrabold shadow-xs"
+                            : "bg-background border hover:bg-muted text-foreground"
+                        } ${s > 0 && (balance?.available ?? 0) < s ? "opacity-40 cursor-not-allowed" : ""}`}
+                      >
+                        {s === 0 ? "Free" : `${s} ETB`}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomStake(true);
+                        const parsed = parseInt(customStakeInput, 10);
+                        if (!isNaN(parsed) && parsed >= 10) setChallengeStake(parsed);
+                      }}
+                      className={`rounded-xl px-2.5 py-1 text-xs font-bold transition-all cursor-pointer ${
+                        isCustomStake
+                          ? "bg-primary text-primary-foreground font-extrabold shadow-xs"
+                          : "bg-background border hover:bg-muted text-foreground"
+                      }`}
+                    >
+                      Custom
                     </button>
                   </div>
 
-                  {/* Time Control Selector */}
-                  <div className="pt-1">
-                    <TimeControlPicker
-                      selectedKey={selectedTimeControl}
-                      onChange={setSelectedTimeControl}
-                      disabled={isSubmitting}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="text-[11px] font-bold text-muted-foreground uppercase">
-                      Select Match Stake
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {[0, 10, 25, 50, 100].map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => {
-                            setIsCustomStake(false);
-                            setChallengeStake(s);
+                  {isCustomStake && (
+                    <div className="pt-2 flex items-center gap-2 max-w-xs animate-in fade-in">
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          min={10}
+                          value={customStakeInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCustomStakeInput(val);
+                            const parsed = parseInt(val, 10);
+                            if (!isNaN(parsed) && parsed >= 10) setChallengeStake(parsed);
                           }}
-                          disabled={s > 0 && (balance?.available ?? 0) < s}
-                          className={`rounded-xl px-2.5 py-1 text-xs font-bold transition-all ${
-                            !isCustomStake && challengeStake === s
-                              ? "bg-primary text-primary-foreground font-extrabold shadow-xs"
-                              : "bg-background border hover:bg-muted text-foreground"
-                          } ${s > 0 && (balance?.available ?? 0) < s ? "opacity-40 cursor-not-allowed" : ""}`}
-                        >
-                          {s === 0 ? "Free" : `${s} ETB`}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCustomStake(true);
-                          const parsed = parseInt(customStakeInput, 10);
-                          if (!isNaN(parsed) && parsed >= 10) setChallengeStake(parsed);
-                        }}
-                        className={`rounded-xl px-2.5 py-1 text-xs font-bold transition-all ${
-                          isCustomStake
-                            ? "bg-primary text-primary-foreground font-extrabold shadow-xs"
-                            : "bg-background border hover:bg-muted text-foreground"
-                        }`}
-                      >
-                        Custom
-                      </button>
-                    </div>
-
-                    {isCustomStake && (
-                      <div className="pt-2 flex items-center gap-2 max-w-xs animate-in fade-in">
-                        <div className="relative flex-1">
-                          <input
-                            type="number"
-                            min={10}
-                            value={customStakeInput}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setCustomStakeInput(val);
-                              const parsed = parseInt(val, 10);
-                              if (!isNaN(parsed) && parsed >= 10) setChallengeStake(parsed);
-                            }}
-                            placeholder="Stake (min 10 ETB)"
-                            className="w-full h-9 rounded-xl border border-input bg-background px-3 pr-12 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground pointer-events-none">
-                            ETB
-                          </span>
-                        </div>
+                          placeholder="Stake (min 10 ETB)"
+                          className="w-full h-9 rounded-xl border border-input bg-background px-3 pr-12 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground pointer-events-none">
+                          ETB
+                        </span>
                       </div>
-                    )}
+                    </div>
+                  )}
 
-                    {challengeStake > 0 && (
-                      <p className="text-[11px] text-emerald-500 font-bold flex items-center gap-1 mt-1">
-                        <Coins className="size-3.5" />
-                        Winner gets {Math.round(challengeStake * 2 * 0.9)} ETB (10% platform rake)
-                      </p>
-                    )}
-                  </div>
-
-                  <Button
-                    size="sm"
-                    onClick={handleSendChallenge}
-                    disabled={isSubmitting || (challengeStake > 0 && (balance?.available ?? 0) < challengeStake) || (isCustomStake && challengeStake < 10)}
-                    className="w-full h-9 font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                  >
-                    {isSubmitting ? "Sending..." : `Send Challenge (${challengeStake > 0 ? challengeStake + " ETB" : "Free"})`}
-                  </Button>
+                  {challengeStake > 0 && (
+                    <p className="text-[11px] text-emerald-500 font-bold flex items-center gap-1 mt-1">
+                      <Coins className="size-3.5" />
+                      Winner gets {Math.round(challengeStake * 2 * 0.9)} ETB (10% platform rake)
+                    </p>
+                  )}
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-      }
-      action={null}
-    />
+
+                <Button
+                  size="sm"
+                  onClick={handleSendChallenge}
+                  disabled={isSubmitting || (challengeStake > 0 && (balance?.available ?? 0) < challengeStake) || (isCustomStake && challengeStake < 10)}
+                  className="w-full h-9 font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                >
+                  {isSubmitting ? "Sending..." : `Send Challenge (${challengeStake > 0 ? challengeStake + " ETB" : "Free"})`}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </SeatPanel>
   );
 }
 
@@ -919,11 +918,11 @@ export function FindMatchPanel({
 
       {/* Mode Sub-Tabs: Quick Match vs Direct Challenge */}
       {!inQueue && (
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-muted/40 border border-border/70 w-fit">
+        <div className="grid w-full grid-cols-2 sm:inline-flex sm:w-fit items-center gap-1.5 p-1 rounded-2xl bg-muted/40 border border-border/70">
           <button
             type="button"
             onClick={() => setMatchMode("quick")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${
               matchMode === "quick"
                 ? "bg-background text-foreground shadow-xs border border-border/60"
                 : "text-muted-foreground hover:text-foreground"
@@ -934,7 +933,7 @@ export function FindMatchPanel({
           <button
             type="button"
             onClick={() => setMatchMode("direct")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-center whitespace-nowrap ${
               matchMode === "direct"
                 ? "bg-background text-foreground shadow-xs border border-border/60"
                 : "text-muted-foreground hover:text-foreground"

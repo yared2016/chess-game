@@ -15,7 +15,7 @@ export default async function TournamentDetailPage(props: {
   const { id } = await props.params;
 
   return (
-    <Section width="app" padding="md" className="pt-6 sm:pt-8" innerClassName="max-w-6xl mx-auto">
+    <Section width="app" padding="md" className="pt-6 sm:pt-8">
       <TournamentArenaView tournamentId={id as Id<"tournaments">} />
     </Section>
   );

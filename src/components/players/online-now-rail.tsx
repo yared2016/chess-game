@@ -40,7 +40,7 @@ export function OnlineNowRail() {
 
   if (onlinePlayers.length === 0) {
     return (
-      <div className="flex items-center justify-between rounded-xl border border-border/50 bg-card/30 px-4 py-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/30 px-4 py-3 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <span className="size-2 rounded-full bg-emerald-500/60" />
           <span>No other players currently active in the lobby.</span>

@@ -21,9 +21,9 @@ export function PlayersYouMayLike() {
   const [selectedOpponent, setSelectedOpponent] = useState<OpponentSummary | null>(null);
 
   return (
-    <div className="space-y-4 pt-6">
+    <div className="space-y-4 pt-2">
       {/* Section Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
             <Sparkles className="size-4 text-primary" />

@@ -109,7 +109,7 @@ export function ScoresheetRow({ game }: { game: ScoresheetGame }) {
       </td>
 
       <td className="min-w-0 py-2.5 pr-3 align-middle">
-        <span className="lobby-body block truncate font-medium text-foreground">
+        <span className="lobby-body block max-w-[10rem] truncate font-medium text-foreground sm:max-w-none">
           {game.opponentName}
         </span>
         {/* The mode has its own column from `sm` up; below that it rides here. */}
@@ -173,36 +173,38 @@ export function ScoresheetView({ games }: { games: ScoresheetGame[] }) {
   if (games.length === 0) return <ScoresheetEmpty />;
 
   return (
-    <table className="lobby-scoresheet">
-      <caption className="sr-only">
-        Your most recent games, newest first: result, opponent, mode, rating change and a
-        link to the replay.
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col" className="sr-only">
-            Result
-          </th>
-          <th scope="col" className="eyebrow pb-2 text-left">
-            Opponent
-          </th>
-          <th scope="col" className="eyebrow hidden pb-2 text-left sm:table-cell">
-            Mode
-          </th>
-          <th scope="col" className="eyebrow pb-2 text-right">
-            Rating
-          </th>
-          <th scope="col" className="sr-only">
-            Replay
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {games.map((game) => (
-          <ScoresheetRow key={game._id} game={game} />
-        ))}
-      </tbody>
-    </table>
+    <div className="w-full min-w-0 overflow-x-auto">
+      <table className="lobby-scoresheet">
+        <caption className="sr-only">
+          Your most recent games, newest first: result, opponent, mode, rating change and a
+          link to the replay.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col" className="sr-only">
+              Result
+            </th>
+            <th scope="col" className="eyebrow pb-2 text-left">
+              Opponent
+            </th>
+            <th scope="col" className="eyebrow hidden pb-2 text-left sm:table-cell">
+              Mode
+            </th>
+            <th scope="col" className="eyebrow pb-2 text-right">
+              Rating
+            </th>
+            <th scope="col" className="sr-only">
+              Replay
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {games.map((game) => (
+            <ScoresheetRow key={game._id} game={game} />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

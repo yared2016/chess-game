@@ -266,7 +266,7 @@ export function ModePicker() {
 
         <aside
           aria-labelledby="play-setup-heading"
-          className="grid min-w-0 gap-5 rounded-xl border border-border bg-card p-5 lg:sticky lg:top-20"
+          className="grid min-w-0 gap-5 rounded-xl border border-border bg-card p-4 sm:p-5 lg:sticky lg:top-20"
         >
           <div className="grid gap-1">
             <h2 id="play-setup-heading" className="eyebrow">Your setup</h2>
@@ -318,9 +318,9 @@ export function ModePicker() {
         </aside>
       </div>
 
-      <section id="at-the-boards" aria-labelledby="at-the-boards" className="grid gap-4 scroll-mt-20">
+      <section id="at-the-boards" aria-labelledby="at-the-boards-heading" className="grid gap-4 scroll-mt-20">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="at-the-boards" className="lobby-title text-foreground flex items-center gap-2">
+          <h2 id="at-the-boards-heading" className="lobby-title text-foreground flex items-center gap-2">
             <Eye className="size-5 text-primary" />
             At the boards
           </h2>

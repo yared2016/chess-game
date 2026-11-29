@@ -278,7 +278,7 @@ export function WalletView() {
   const currentTabObj = FILTER_TABS.find((t) => t.key === tableTab) || FILTER_TABS[0];
 
   return (
-    <div className="mx-auto max-w-7xl w-full px-3.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-8 overflow-x-hidden">
+    <div className="mx-auto max-w-[75rem] w-full px-4 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 overflow-x-hidden">
       {/* =========================================================
           TOP BAR: Title, Subtitle, Date Picker, Export
           ========================================================= */}
