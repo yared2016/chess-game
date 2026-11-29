@@ -40,7 +40,7 @@ import { PvCollector, isBestMove, isReadyOk, isUciOk, parseBestMove, type PvLine
 export const ENGINE_INIT_TIMEOUT_MS = 15_000;
 const ENGINE_INIT_TIMEOUT_BY_BUILD: Record<EngineBuild, number> = {
   sf18: ENGINE_INIT_TIMEOUT_MS,
-  sf11: 45_000,
+  sf11: 120_000,
 };
 const INIT_READY_TIMEOUT_MS = 30_000;
 const READY_TIMEOUT_MS = 10_000;
