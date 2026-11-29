@@ -1,8 +1,7 @@
 import { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
-import { PortalGuard } from "@/components/auth/portal-guard";
-import { OwnerPortal } from "@/components/portal/owner-portal";
+import { ProtectedOwnerPortal } from "@/components/portal/owner-portal";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +16,5 @@ export default async function OwnerPage() {
     redirect("/owner/sign-in");
   }
 
-  return (
-    <PortalGuard requiredRole="owner">
-      {(session) => <OwnerPortal session={session} />}
-    </PortalGuard>
-  );
+  return <ProtectedOwnerPortal />;
 }

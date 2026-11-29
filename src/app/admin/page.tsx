@@ -1,8 +1,7 @@
 import { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
-import { PortalGuard } from "@/components/auth/portal-guard";
-import { AdminPortal } from "@/components/portal/admin-portal";
+import { ProtectedAdminPortal } from "@/components/portal/admin-portal";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +16,5 @@ export default async function AdminPage() {
     redirect("/admin/sign-in");
   }
 
-  return (
-    <PortalGuard requiredRole="admin">
-      {(session) => <AdminPortal session={session} />}
-    </PortalGuard>
-  );
+  return <ProtectedAdminPortal />;
 }

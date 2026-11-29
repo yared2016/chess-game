@@ -22,10 +22,12 @@ vi.mock("@/components/auth/portal-guard", () => ({
 
 vi.mock("@/components/portal/admin-portal", () => ({
   AdminPortal: () => null,
+  ProtectedAdminPortal: () => null,
 }));
 
 vi.mock("@/components/portal/owner-portal", () => ({
   OwnerPortal: () => null,
+  ProtectedOwnerPortal: () => null,
 }));
 
 describe("Admin & Owner Portal Role Separation", () => {
@@ -63,5 +65,23 @@ describe("Admin & Owner Portal Role Separation", () => {
     expect(siteHeader).toContain('pathname?.startsWith("/owner")');
     expect(proxy).toContain("/admin/sign-in");
     expect(proxy).toContain("/owner/sign-in");
+  });
+
+  it("renders signed-in OwnerPage and AdminPage without passing function props across RSC boundary", async () => {
+    const { auth } = await import("@clerk/nextjs/server");
+    (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ userId: "user_test_staff" });
+
+    const { default: OwnerPage } = await import("../../../app/owner/page");
+    const { default: AdminPage } = await import("../../../app/admin/page");
+
+    const ownerEl = await OwnerPage();
+    const adminEl = await AdminPage();
+
+    expect(Object.values((ownerEl.props ?? {}) as Record<string, unknown>).some((v) => typeof v === "function")).toBe(
+      false,
+    );
+    expect(Object.values((adminEl.props ?? {}) as Record<string, unknown>).some((v) => typeof v === "function")).toBe(
+      false,
+    );
   });
 });

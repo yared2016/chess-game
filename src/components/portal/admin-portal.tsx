@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { PortalGuard } from "@/components/auth/portal-guard";
 import { AdminFairPlayTab } from "@/components/admin/admin-fair-play-tab";
 import { AdminFeedbackTab } from "@/components/admin/admin-feedback-tab";
 import { PlayerDetailDrawer } from "@/components/admin/drawers";
@@ -114,5 +115,13 @@ export function AdminPortal({ session }: AdminPortalProps) {
         onClose={() => setSelectedPlayerId(null)}
       />
     </>
+  );
+}
+
+export function ProtectedAdminPortal() {
+  return (
+    <PortalGuard requiredRole="admin">
+      {(session) => <AdminPortal session={session} />}
+    </PortalGuard>
   );
 }

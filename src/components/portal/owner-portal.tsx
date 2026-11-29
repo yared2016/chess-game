@@ -13,6 +13,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
+import { PortalGuard } from "@/components/auth/portal-guard";
 import { Button } from "@/components/ui/button";
 import { PortalShell, type PortalNavItem } from "./portal-shell";
 import { OwnerTreasurySection } from "./owner/owner-treasury-section";
@@ -130,5 +131,13 @@ export function OwnerPortal({ session }: OwnerPortalProps) {
       {activeTab === "channels" && <OwnerChannelsSection />}
       {activeTab === "governance" && <OwnerGovernanceSection />}
     </PortalShell>
+  );
+}
+
+export function ProtectedOwnerPortal() {
+  return (
+    <PortalGuard requiredRole="owner">
+      {(session) => <OwnerPortal session={session} />}
+    </PortalGuard>
   );
 }
