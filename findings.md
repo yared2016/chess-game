@@ -1,3 +1,90 @@
+# Abay Chess — Engineering Overhaul Audit Findings (2026-11-29)
+
+**Rollback Point:** `git tag pre-overhaul-baseline` at commit `9c8d11a`  
+**Stack:** Next.js `16.3.4` (App Router + Turbopack + `reactCompiler: true`), React `19.2.8`, Clerk `^7.9.1`, Convex `^1.45.0` (49 tables), Three.js / R3F / drei / postprocessing, Stockfish (`sf18` + `sf11` fallback), `@convex-dev/agent` / Eve `^0.52.4`.
+
+---
+
+## 1. Root Cause: Top White/Green Loading Bar (Phase 3)
+
+- **Exact Source:** `<NavigationProgress />` in `src/components/providers/navigation-progress.tsx:6-92`, mounted globally in `src/app/layout.tsx:124`.
+- **Mechanism & Bugs:**
+  - Attaches a document-level capturing click listener (`navigation-progress.tsx:57`, `{ capture: true }`) on every `<a>` click.
+  - Renders a `fixed top-0 left-0 right-0 z-[99999] h-[3px]` bar using `bg-primary` (`shadow-[0_0_8px_var(--primary)]`) — appearing white/sage-green across themes.
+  - Checks `e.defaultPrevented` at **capture** time before React bubble handlers (modals/tabs/buttons inside links) can call `preventDefault()`, causing synthetic progress ticks (`25% -> 50% -> 75% -> 90%`) to freeze if no route change occurs.
+  - Observed live (`hasProgressBarDuringNav: 1`) during client route transitions on `https://abaychess.com`.
+- **Solution (Severity: High):** Fix actual navigation delays (below), then remove `<NavigationProgress />` from `src/app/layout.tsx` and retire `src/components/providers/navigation-progress.tsx` without masking slow routes with CSS.
+
+---
+
+## 2. Root Causes: Navigation Freezing, Delays & Heavy JS (Phases 4 & 6)
+
+### Baseline Measurements (Live `https://abaychess.com`, Edge 1440×900, Commit `9c8d11a`)
+- `/` (`home-desktop`): `ttfbMs: 92`, `domInteractiveMs: 3053`, `loadEventMs: 3529`, `fcpMs: 4120`, `cls: 0`, `scriptCount: 28`
+- `/` -> `/leaderboard` navigation during hydration: **`4,893 ms`** (`859 ms` after `networkidle`)
+- `/leaderboard` direct: `wallMs: 2082`, `ttfbMs: 646`, `fcpMs: 1016`, `cls: 0`, `scriptCount: 26`
+- `/legal` direct: `wallMs: 11186`, `ttfbMs: 9926`, `fcpMs: 10196`, `cls: 0` (serverless cold invocation / route compilation pressure)
+- Console error observed on `/` flow: `415` response during initial asset/endpoint probing (`0` uncaught `pageerror`s)
+- Largest built JS chunks (`.next/static/chunks/`): `1,489.9 KB` (`21__kz_qx9jsn.js` — `three` / R3F / postprocessing), `695.2 KB` (`38hp1eq3a48gu.js`), `280.8 KB` (`2320eegp3911o.css`).
+
+### Verified Delays & Blockers
+1. **Sequential Gate Waterfall & Blocking UI (`ProfileCompletionGate` + `usePlayerSync` + `AuthNavLinks`):**
+   - `src/app/(protected)/layout.tsx:12-17` wraps every signed-in route in `<ProfileCompletionGate>` (`src/components/auth/profile-completion-gate.tsx:13-76`).
+   - `ProfileCompletionGate` subscribes to `api.staff.getPortalSession` FIRST and keeps `api.players.me` skipped (`session && ...` at `:24`), creating a 2-round-trip sequential Convex waterfall while blocking children behind a full-screen spinner (`Checking player credentials...`, `:57-63`).
+   - Meanwhile `AuthNavLinks` (`src/components/nav/auth-nav.tsx:37,45`), `AuthActions` (`:385`), `MobileAccountMenu` (`:87`), and `usePlayerSync` (`src/hooks/use-player-sync.ts:15,35`) all run duplicate `getPortalSession` and `players.me` subscriptions (`players.me` only starts conditionally inside `usePlayerSync`, and `auth-nav.tsx` triggers `4` extra Convex subscriptions in the global header).
+   - **Backend multiplier (`convex/lib/auth.ts` + `convex/staff.ts`):** `resolvePortalPrincipal` (`convex/lib/auth.ts:126-200`) queries `systemConfig` twice (`:91-94`, `:167-170`), plus `staffAccounts` and `players`. `staff.getPortalSession` (`convex/staff.ts:33-34`) repeats `playerForIdentity` after `resolvePortalPrincipal` already fetched it. `requirePlayer` / `optionalPlayer` execute 3–5 DB reads per query/mutation call.
+2. **Double-Hop & Blocking Profile Navigation (`/profile` -> `/profile/[username]`):**
+   - `src/app/(protected)/profile/page.tsx:11-29` renders a client redirect spinner waiting for `api.players.me` -> `router.replace('/profile/...')`.
+   - `src/app/(protected)/profile/[username]/page.tsx:21` runs `await preloadQuery(api.players.getByUsername, { username })` with **no timeout**, blocking the entire RSC navigation response on a remote Convex HTTP round-trip (compare `game/[id]/page.tsx:28-40` which already added a timeout race).
+   - Once `/profile/[username]` mounts, `RecentGamesTable` (`src/components/profile/recent-games-table.tsx:154-173,302`) mounts `RecentGameRowLive`, launching up to **20 N+1 `api.games.get` WebSocket subscriptions** at once!
+3. **Eager 1.49 MB Three.js Preloading on `/play`:**
+   - `ModePicker` (`src/components/play/mode-picker.tsx:78`) AND `FindMatchPanel` (`src/components/play/find-match-panel.tsx:775`) both call `void preloadBoard3D()` on `/play` mount unconditionally, fetching the ~1.49 MB Three.js/drei/postprocessing chunk (`21__kz_qx9jsn.js`) on initial load even before any match starts (saturating mobile/slow connections during route transitions).
+4. **Hard Browser Reload in Hero (`window.location.href = "/play"`):**
+   - `src/components/landing/hero-ctas.tsx:35` triggers full document navigation (`window.location.href`) instead of `router.push("/play")`, destroying React state, Clerk context, and Convex WebSocket connection.
+5. **Unnecessary Header Re-subscriptions & Unbounded DOM Lists:**
+   - `NotificationsMenu` (`src/components/nav/notifications-menu.tsx:70-73`) always fetches up to 30 full notification objects in `SiteHeader` even when its popover is closed (`getUnreadCount` also scans all notifications via `.collect()`).
+   - `/wallet` (`wallet-view.tsx` + `ledger-history.tsx` + `chapa-payment-history.tsx`), `/history` (`game-history-view.tsx` fetching 60 games + 60 PGNs + 60 `MiniBoard` SVGs), `/admin`, `/owner`, and `/players` mount large lists (50–100 rows) into the DOM simultaneously.
+   - `AdminOverviewSection` & `AdminPortal` (`admin-overview-section.tsx:33-37`, `admin-portal.tsx:39-40`) subscribe to `getPlatformKpis` (12 full-table `.collect()` scans including volatile `userPresence`!) on every heartbeat/game move across the entire platform.
+
+---
+
+## 3. Global Pagination & Convex Performance Findings (Phases 2 & 5)
+
+**Zero** queries in `convex/` currently use native Convex `paginationOptsValidator` / `.paginate(...)`, and **zero** `searchIndex` definitions exist across the 49 tables in `convex/schema.ts`.
+
+### Section-by-Section Gap Summary
+| Section | UI File | Convex Query | Current Limit & Bug | Target Strategy (Max 10 / Page) |
+|---|---|---|---|---|
+| **1. Players List** | `src/components/players/player-search-hub.tsx:130` | `discovery.searchPlayers` (`convex/discovery.ts:279`) | Full-table `players` `.collect()` + `userPresence` `.collect()`, returns up to `30`, no pagination | Add `players` indexes (`by_isFairPlayBanned_and_rating`, `by_rating`) & `searchPlayersPaginated` returning `{ items <= 10, totalCount, page, totalPages, hasMore }`; keep legacy `searchPlayers` intact for tests |
+| **2. Recent Games (`/play` & Profile)** | `src/components/play/scoresheet.tsx:213`, `src/components/profile/recent-games-table.tsx:201` | `games.myRecentGames` (`:318`), `games.gamesForProfile` (`:329`) | `/play` shows max `8` with no pages; Profile loads `20` + **20 N+1 `games.get` queries** + includes full `pgn` | Add lightweight summary (`fen`, `lastMove`, `stake`, no `pgn`) + dual-index cursor `listPlayerGamesPaginated` (`numItems: 10`), eliminate `RecentGameRowLive` N+1 |
+| **3. Match History & 4. Match Replays** | `src/components/history/game-history-view.tsx:156` | `games.getPlayerGames` (`convex/games.ts:348`) | Fetches `60` games + filters *after* `.take(60)` (hides older matches!); opponent search client-only; bundles 60 PGNs | Use `games.listPlayerGamesPaginated` (`<= 10`/page) with server-side filters & search, exact total count, lazy `getGamePgn` on Copy/Download |
+| **5. Tournament Listings & 6. Tournament History** | `src/components/tournaments/tournament-list.tsx:26`, `tournament-arena-view.tsx` | `tournaments.listTournaments` (`:12`), `tournaments.getTournament` (`:41`) | Full-table `.collect()` in `listTournaments` and `tournamentParticipants`; renders all cards & standings | Add `tournaments.listTournamentsPaginated` (`<= 10`/page), `myTournamentHistoryPaginated` / `"completed"` tab `<= 10`, plus `<= 10`/page Standings & Matches on arena detail |
+| **7. Transaction History** | `src/components/wallet/wallet-view.tsx:171`, `ledger-history.tsx:26`, `chapa-payment-history.tsx` | `financial/analytics.getTransactions` (`:271`), `ledger.myLedger` (`:74`) | Uses `by_userId` instead of `by_userId_and_createdAt`, ignores `args.status`, loads `100` rows into DOM (`50` in `LedgerHistory`) | Add `getTransactionsPaginated` (`<= 10`/page) + `myLedgerPaginated` (`<= 10`/page) using `by_userId_and_createdAt` desc index & accurate count |
+| **8. Admin & Owner Tables** | `admin-finance-ops-section.tsx`, `admin-players-section.tsx`, `admin-feedback-tab.tsx`, `admin-fair-play-tab.tsx`, `admin-finance-tab.tsx`, `owner-payouts-section.tsx`, `owner-governance-section.tsx` | `deposits.listAdminDeposits`, `withdrawals.listAdminWithdrawals`, `admin.getUnifiedTransactions`, `admin.searchPlayers`, `feedback.adminList`, `fairPlay.listFlaggedGames`, `fairPlay.listReports`, `staff.getGovernanceOverview` | `.take(500)` + 1000 N+1 lookups (`getUnifiedTransactions`), `.collect()` (`feedback.adminList`, `getPlatformKpis`), `limit: 80/100` client-sliced; `listAdminDeposits`/`Withdrawals` ignore `by_status` index | Add compound indexes (`by_status_and_createdAt`), build true Convex `.paginate({ numItems: 10, cursor })` / cursor-stack queries for every admin & owner table, scope KPI subscriptions |
+| **Additional Lists (Consistency)** | `leaderboard-table.tsx`, `friends-hub.tsx`, `notifications-view.tsx`, `my-feedback-list.tsx` | `leaderboard.top`, `friends.myFriends`, `notifications.getMyNotifications`, `feedback.getMyFeedback` | Unpaginated 30–100 item renders & `.collect()` scans | Paginate UI/queries cleanly at `<= 10` items per page with auto-reset on filter/search |
+
+### Additional Convex Hotspots Discovered
+- **5 active `query.filter(...)` full/partial scans:** `players.ts:563`, `deposits.ts:42,292,401,650`, `feedback.ts:311`, `staff.ts:231`, `financial/eligibility.ts:30`.
+- **Unbounded `.collect()` in mutations (`solvency.ts:55,116` inside `financial/games.ts:32` & `financial/ownerPayouts.ts:30`, `eligibility.ts:70-98` doing 8 `.collect()` queries when 3 suffices!).**
+- **`stats.landing` (`convex/stats.ts:21-41`):** Reads 1,200 `games` documents on every game mutation!
+- **`games.refreshSpectatorCounts` cron (`convex/games.ts:1059-1094`):** Patches active `games` documents every 20s, creating OCC conflicts with `makeMove` and waking board subscribers.
+
+---
+
+## 4. Non-Negotiable Security & Business Logic Invariants (Phase 7)
+
+All optimizations strictly preserve verbatim:
+1. Integer santim ledger math (`1 ETB = 100 santims`), idempotent `financialLedger` & double-entry `journalTransactions` (`sum(Debits) === sum(Credits)`), negative balance prevention (`ERR_NEGATIVE_BALANCE_PREVENTED`).
+2. `games.escrowSettled` single-settlement guard, 10% decisive win rake / 0% draw refund (`OD-09`), `OD-10` caution stake cap (`<= 50 ETB`), frozen/banned checks.
+3. Verify.et & Chapa HMAC/webhook secret validation, Withdrawal Policy A (`>= 100 ETB` ordinary min, account closure exception), Policy B (`>= 3` legitimate completed games for first-time withdrawers), `OD-03` (`> 2,000 ETB` manual review), `OD-04` (`cbe_birr` disabled), `OD-11`/`OD-12` tariff quarantines, Net Withdrawal Guarantee, `OD-01`/`OD-02`/`OD-13` solvency & owner payout locks.
+4. `StaffAccounts` vs `players` isolation (Admin/Owner never create/become players; scoped RBAC via `requireOwner` / `requireAdmin` / `requireAdminPermission`), Clerk authentication & protected route enforcement, Chess.js authoritative ply replay.
+
+*(Note: Never modify financial formulas, fee schedules, escrow payouts, eligibility rules, or auth enforcement rules — only optimize index usage, query boundedness, pagination, and frontend rendering around them.)*
+
+---
+
+# Historical Reference (Abay Chess v4.2.7-PROD Baseline Audit)
+
 # Architecture & System Inspection Findings
 
 **Project:** Castle 3D Multiplayer Chess Platform with Real-Time ETB Financial System  

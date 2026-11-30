@@ -1,3 +1,21 @@
+# Abay Chess — Engineering Overhaul Progress Tracker (2026-11-29)
+
+**Baseline Tag:** `pre-overhaul-baseline` (`9c8d11a`)  
+**Current Phase:** Phase 1 Complete -> Stage 2 (Navigation & Global Loading Bar Removal)  
+
+| Stage | Scope | Status | Verification Evidence |
+|---|---|---|---|
+| **Phase 1** | Complete Codebase Audit + Baseline Metrics + Rollback Tag | **DONE** | Audited 49 Convex tables, 64 `convex/` files, App Router + Proxy + Auth gates + all list views; captured live baseline (`/` FCP `4120ms`, nav `/`->`/leaderboard` `4893ms` under load / `859ms` idle, `hasProgressBarDuringNav: 1`, top JS chunk `1489.9 KB`); created `findings.md`, `task_plan.md`, `progress.md`, git tag `pre-overhaul-baseline`. |
+| **Stage 2 (Phases 3–4)** | Remove Global Top Bar & Fix Navigation Latency | **PENDING** | — |
+| **Stage 3 (Phase 5)** | Convex Schema Indexes & Backend Query/Subscription Optimization | **PENDING** | — |
+| **Stage 4 (Phase 2)** | Global Reusable `<= 10`/Page Pagination Across All 8+ Sections | **PENDING** | — |
+| **Stage 5 (Phases 6–7)** | Frontend Bundle/Render/Mobile Optimization & Logic Verification | **PENDING** | — |
+| **Stage 6 (Phases 8–10)** | Full Test Suite, Build, Live Deploy & Final Measurements | **PENDING** | — |
+
+---
+
+# Historical Reference (v4.2.7-PROD Execution Progress)
+
 # Financial Subsystem & Chapa Integration Progress
 
 **Last Updated:** November 2026  

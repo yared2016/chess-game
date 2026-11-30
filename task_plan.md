@@ -1,3 +1,79 @@
+# Abay Chess — Ultimate Master Engineering Overhaul Plan (2026-11-29)
+
+> **Status:** IN PROGRESS (Phase 1 Complete -> Executing Stages cleanly)  
+> **Rollback Tag:** `pre-overhaul-baseline` (`9c8d11a`)  
+> **Target Domain:** `https://abaychess.com`  
+> **Companion Docs:** [`findings.md`](./findings.md) · [`progress.md`](./progress.md)
+
+---
+
+## Stage Overview & Execution Order
+
+### Stage 1: Phase 1 — Codebase Audit & Baseline Capture [DONE]
+- Complete multi-layer audit (Convex 49-table schema + 64 backend files, App Router + Proxy + Auth/Clerk gates, React components + pagination targets + gameplay/engine/3D bundles).
+- Record live baseline metrics (`https://abaychess.com`) and `.next` bundle chunk sizes.
+- Create git rollback tag `pre-overhaul-baseline` (`9c8d11a`).
+- Update `findings.md`, `task_plan.md`, and `progress.md`.
+
+### Stage 2: Phases 3 & 4 — Remove Top Progress Bar & Fix Navigation Delays/Freezing
+**Files:**
+- Remove mount in `src/app/layout.tsx` (`<NavigationProgress />`) and retire `src/components/providers/navigation-progress.tsx`.
+- Parallelize `ProfileCompletionGate` (`src/components/auth/profile-completion-gate.tsx`) & `usePlayerSync` (`src/hooks/use-player-sync.ts`) subscriptions so `players.me` shares the already-active cache key with `SiteHeader`/`AuthNavLinks` instead of chaining a 2-step sequential waterfall.
+- Deduplicate DB reads in `convex/lib/auth.ts` (`resolvePortalPrincipal` reading `systemConfig` once instead of twice) and `convex/staff.ts` (`getPortalSession` reusing resolved player without re-querying).
+- Replace `window.location.href = "/play"` in `src/components/landing/hero-ctas.tsx` with `router.push("/play")`.
+- Add bounded timeout fallback / reactive client fallback on `src/app/(protected)/profile/[username]/page.tsx` (`ProfileDashboard`) and make `"Profile"` link go directly when `username` is known (keeping `/profile` redirect safe for bookmarks).
+- Defer unconditional eager `preloadBoard3D()` on `/play` mount (`mode-picker.tsx`, `find-match-panel.tsx`) to user intent (`onPointerEnter`/`onFocus` or idle after paint) so ~1.49 MB Three.js chunk never starves navigation/hydration.
+- Bound `NotificationsMenu` header query to lightweight `limit: 10` preview and eliminate `RecentGameRowLive` N+1 (`20` extra `api.games.get` calls on profile load!).
+- **Gate:** Vitest (`staff-separation`, `auth-nav`, `profile-completion-gate`, `play-layout`) + typecheck + navigation timing & zero-progress-bar verification in Edge.
+
+### Stage 3: Phase 5 — Convex Indexes, N+1 Elimination, and Query Optimization
+**Files:**
+- `convex/schema.ts`: Add missing indexes safely (`search_username` / compound `deposits.by_status_and_createdAt`, `withdrawals.by_status_and_createdAt`, `financialLedger.by_userId_and_entryType_and_createdAt`, `notifications.by_userId_and_createdAt`, `feedback.by_userId_and_createdAt`, `withdrawalRequests.by_playerId_and_status`, etc. — additive indexes only, zero destructive schema changes).
+- `convex/discovery.ts`, `convex/challenges.ts`, `convex/players.ts`, `convex/deposits.ts`, `convex/withdrawals.ts`, `convex/feedback.ts`, `convex/financial/eligibility.ts`, `convex/financial/analytics.ts`, `convex/admin.ts`, `convex/tournaments.ts`, `convex/stats.ts`:
+  - Replace `.filter(...)` scans with indexed queries.
+  - Replace full-table `.collect()` calls in eligibility/KPIs/stats/admin with bounded/indexed reads.
+  - Eliminate PGN bloat from `toGameSummary` lists (`listSummary` for recent/history lists + dedicated lightweight `getGamePgn` query when copying/downloading).
+  - Fix post-`.take()` filter bugs in `games.getPlayerGames` & `deposits.listAdminDeposits` & `withdrawals.listAdminWithdrawals` & `fairPlay.listReports`.
+  - Keep ALL existing legacy query signatures returning arrays intact so existing callers & tests remain 100% compatible.
+- **Gate:** Full Convex test suite (`convex/__tests__/*`) passing cleanly + `npx convex codegen` / deploy check.
+
+### Stage 4: Phase 2 — Global Reusable Pagination (`<= 10` Records Per Page)
+**Shared Infrastructure:**
+- Create `src/components/ui/pagination-controls.tsx` (`Previous  1 / N  Next`, disabled boundary states, hides on `<= 1` page or `0` items, mobile & desktop responsive in `"The Study"` design system).
+- Create shared hook `src/hooks/use-cursor-pagination.ts` (cursor stack `[null, ...]` or offset helper, auto-reset to page 1 on filter/search/sort key change).
+- Create Convex reusable pagination helpers (`convex/lib/pagination.ts` — enforcing `MAX_PAGE_SIZE = 10` cleanly on native `.paginate()` & merged dual-index keyset queries!).
+
+**All Required & Long Lists (`<= 10` per page):**
+1. **Players List:** `discovery.searchPlayersPaginated` + `src/components/players/player-search-hub.tsx` (10 cards/page).
+2. **Recent Games (`/play` & Profile):** `games.myRecentGamesPaginated` (`src/components/play/scoresheet.tsx`, 10/page) & `games.gamesForProfilePaginated` (`src/components/profile/recent-games-table.tsx`, 10/page, zero `RecentGameRowLive` N+1).
+3. **Match History & Match Replays (`/history`):** `games.getPlayerGamesPaginated` (`src/components/history/game-history-view.tsx`, 10/page, server-side result/mode/stake filters + search, lazy PGN download/copy).
+4. **Tournament Listings & Tournament History (`/tournaments` & `/tournaments/[id]`):** `tournaments.listTournamentsPaginated` (`src/components/tournaments/tournament-list.tsx`, 10/page covering Active, Upcoming, Completed/History + "My History" tab via `tournamentParticipants.by_playerId`) + 10/page paginated Arena Standings & Recent Matches in `tournament-arena-view.tsx`.
+5. **Transaction History (`/wallet`):** `financial/analytics.getTransactionsPaginated` (`src/components/wallet/wallet-view.tsx`, 10/page table + mobile cards) & `ledger.myLedgerPaginated` (`ledger-history.tsx`, 10/page) & `chapaPayments.myPaymentsPaginated` (`chapa-payment-history.tsx`, 10/page).
+6. **Admin & Owner Tables (`/admin`, `/owner`):**
+   - Admin Deposits & Withdrawals (`listAdminDepositsPaginated`, `listAdminWithdrawalsPaginated`, 10/page).
+   - Admin & Owner Unified Ledger (`admin.getUnifiedTransactionsPaginated`, 10/page, eliminating 500x2 N+1).
+   - Admin Players & Wallets (`admin.searchPlayersPaginated`, 10/page with server-side status filter).
+   - Admin Support & Feedback (`feedback.adminListPaginated` & `my-feedback-list.tsx`, 10/page).
+   - Admin Fair Play (`listFlaggedGamesPaginated` & `listReportsPaginated`, 10/page).
+   - Owner Payouts & Governance Audit Logs (`staff.listOwnerPayoutsPaginated` & `staff.listAuditLogsPaginated`, 10/page) & Reconciliation mismatches (10/page).
+7. **Site Consistency Extras:** Leaderboard ranked list (10/page with "Jump to Me" jumping straight to the user's page!), Notifications (`/notifications`, 10/page), Friends/Requests (`/friends`, 10/page).
+- **Gate:** Vitest tests for Convex cursor pagination & UI pagination controls (`<= 10` items enforced, page reset on search/filter change, Prev/Next disable rules, hide on `<= 1` page).
+
+### Stage 5: Phases 6 & 7 — Frontend Bundle, React & Mobile Performance + Business Logic Preservation
+- Verify dynamic code-splitting (`EarningsChart` / `GameReviewPanel` / `PositionAnalysisPanel` / modals / 3D chunks never loaded unless opened/needed).
+- Clean memoization/React Compiler hotspots, prevent scroll-to-top jumps when paginating cleanly, verify touch responsiveness & zero CLS on desktop & mobile (`375x812`).
+- Run complete regression pass on Chess, Stockfish, Auth, Financial Ledger, Deposits, Withdrawals, Tournaments, Puzzles, Admin/Owner permissions.
+
+### Stage 6: Phases 8, 9 & 10 — End-to-End Verification, Convex Sync, Build, GitHub Push, Vercel Deploy & Final Measurements
+- Run ESLint checks on modified files, `npx tsc --noEmit`, full `pnpm test`, and `pnpm run build`.
+- Sync additive schema/query updates to Convex production (`npx convex deploy` if authenticated/applicable — verify!).
+- Commit staged milestones cleanly to GitHub `main`, trigger/verify Vercel production deploy on `https://abaychess.com`.
+- Run post-deploy Edge benchmarks on desktop (`1440x900`) and mobile (`375x812`), compare before-and-after metrics (`LCP`, `INP`/interaction latency, `CLS`, route transition ms, progress bar absent, JS bundles, console errors), and write final Phase 10 Engineering Report.
+
+---
+
+# Historical Reference (v4.2.7-PROD Governance Plan)
+
 # Master Implementation & Governance Plan: Abay Chess v4.2.7-PROD
 
 > **Status:** ACTIVE EXECUTION  
