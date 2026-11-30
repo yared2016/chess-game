@@ -12,6 +12,7 @@
 // is the SAME element in the default and focus layouts, only its classes differ.
 // Remounting it would tear down the WebGL context and re-download the room.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { detectOpening } from "@/lib/chess/openings";
 import {
   ClockIcon,
@@ -57,7 +58,10 @@ import { DrawOfferDialog } from "./draw-offer-dialog";
 import { GameActionBar } from "./game-action-bar";
 import { GameMobileBar } from "./game-mobile-bar";
 import { GameNameplate, type NameplateLamp } from "./game-nameplate";
-import { GameResultDialog } from "./game-result-dialog";
+const GameResultDialog = dynamic(
+  () => import("./game-result-dialog").then((m) => m.GameResultDialog),
+  { ssr: false },
+);
 import { GameSheetPeek, GameSidebar, type SidebarTab } from "./game-sidebar";
 import { GameStatusPill } from "./game-status-pill";
 import { toggleScreenOrientation } from "./use-viewport";
@@ -1426,15 +1430,17 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
 
       <PromotionPicker prompt={board.promotion} onChoose={actions.choosePromotion} />
 
-      <GameResultDialog
-        view={view}
-        seat={seat}
-        rating={meta.rating}
-        playAgainPending={meta.playAgainPending}
-        onPlayAgain={meta.onPlayAgain}
-        isOpen={resultDialogOpen ?? undefined}
-        onClose={() => setResultDialogOpen(false)}
-      />
+      {(game.status !== "active" && game.status !== "waiting") || resultDialogOpen ? (
+        <GameResultDialog
+          view={view}
+          seat={seat}
+          rating={meta.rating}
+          playAgainPending={meta.playAgainPending}
+          onPlayAgain={meta.onPlayAgain}
+          isOpen={resultDialogOpen ?? undefined}
+          onClose={() => setResultDialogOpen(false)}
+        />
+      ) : null}
 
       <MoveAnnouncer
         lastMove={board.lastMove}

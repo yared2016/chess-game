@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { useQuery, useMutation, useConvexAuth, useConvex } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
@@ -30,10 +31,29 @@ import {
   Filter,
   CheckCheck,
 } from "lucide-react";
-import { DepositModal } from "./deposit-modal";
-import { WithdrawModal } from "./withdraw-modal";
-import { EarningsChart } from "./earnings-chart";
-import { TransactionDetailModal, TransactionDetail } from "./transaction-detail-modal";
+import type { TransactionDetail } from "./transaction-detail-modal";
+
+const DepositModal = dynamic(
+  () => import("./deposit-modal").then((m) => m.DepositModal),
+  { ssr: false },
+);
+const WithdrawModal = dynamic(
+  () => import("./withdraw-modal").then((m) => m.WithdrawModal),
+  { ssr: false },
+);
+const EarningsChart = dynamic(
+  () => import("./earnings-chart").then((m) => m.EarningsChart),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[240px] w-full rounded-2xl border border-border/50 bg-card/50 animate-pulse" />
+    ),
+  },
+);
+const TransactionDetailModal = dynamic(
+  () => import("./transaction-detail-modal").then((m) => m.TransactionDetailModal),
+  { ssr: false },
+);
 import { exportTransactionsToCsv } from "@/lib/export-csv";
 import { getChapaFeeRatePercent } from "@/lib/payments/money";
 import { useSearchParams } from "next/navigation";
@@ -1102,15 +1122,19 @@ export function WalletView() {
       {/* =========================================================
           MODALS
           ========================================================= */}
-      <DepositModal
-        isOpen={isDepositModalOpen}
-        onClose={() => setIsDepositModalOpen(false)}
-      />
-      <WithdrawModal
-        isOpen={isWithdrawModalOpen}
-        availableBalanceEtb={availableBal}
-        onClose={() => setIsWithdrawModalOpen(false)}
-      />
+      {isDepositModalOpen && (
+        <DepositModal
+          isOpen={isDepositModalOpen}
+          onClose={() => setIsDepositModalOpen(false)}
+        />
+      )}
+      {isWithdrawModalOpen && (
+        <WithdrawModal
+          isOpen={isWithdrawModalOpen}
+          availableBalanceEtb={availableBal}
+          onClose={() => setIsWithdrawModalOpen(false)}
+        />
+      )}
       {selectedTx && (
         <TransactionDetailModal
           transaction={selectedTx}

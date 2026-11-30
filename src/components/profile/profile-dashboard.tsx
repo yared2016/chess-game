@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { useConvexAuth, usePreloadedQuery, type Preloaded, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { ProfileHeaderView, type ProfileSummary } from "./profile-header";
 import { RatingSparkline } from "./rating-sparkline";
 import { RecentGamesTable } from "./recent-games-table";
-import { PlayerAchievements } from "./player-achievements";
 import {
   Award,
   BookOpen,
@@ -20,9 +20,27 @@ import {
   ArrowUpRight,
   CheckCircle2,
 } from "lucide-react";
-import { ProfileOpenings } from "./profile-openings";
 import { cn } from "@/lib/ui";
 import Link from "next/link";
+
+const PlayerAchievements = dynamic(
+  () => import("./player-achievements").then((m) => m.PlayerAchievements),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-48 w-full rounded-2xl border border-border/50 bg-card/50 animate-pulse" />
+    ),
+  },
+);
+const ProfileOpenings = dynamic(
+  () => import("./profile-openings").then((m) => m.ProfileOpenings),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 w-full rounded-2xl border border-border/50 bg-card/50 animate-pulse" />
+    ),
+  },
+);
 
 const DASHBOARD_TABS = [
   {

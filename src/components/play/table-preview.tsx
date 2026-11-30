@@ -223,7 +223,6 @@ export function TablePreview({
       />
 
       <Link
-        prefetch={false}
         href="/settings"
         className={cn(
           "lobby-micro inline-flex h-9 w-fit items-center rounded-[0.625rem] px-2.5 py-2",
