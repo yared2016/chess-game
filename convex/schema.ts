@@ -122,6 +122,8 @@ export default defineSchema({
     .index("by_ratingAi", ["ratingAi"])
     .index("by_ratingPuzzle", ["ratingPuzzle"])
     .index("by_isFairPlayBanned", ["isFairPlayBanned"])
+    .index("by_isFairPlayBanned_and_rating", ["isFairPlayBanned", "rating"])
+    .index("by_isFairPlayBanned_and_createdAt", ["isFairPlayBanned", "createdAt"])
     .index("by_profileCompleted", ["profileCompleted"])
     .index("by_displayName", ["displayName"]),
 
@@ -310,7 +312,9 @@ export default defineSchema({
     reviewedAt: v.optional(v.number()),
   })
     .index("by_userId", ["userId"])
+    .index("by_userId_and_createdAt", ["userId", "createdAt"])
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_code", ["code"])
     .index("by_createdAt", ["createdAt"])
     .index("by_transactionReference", ["transactionReference"]),
@@ -333,7 +337,9 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
   })
     .index("by_userId", ["userId"])
+    .index("by_userId_and_createdAt", ["userId", "createdAt"])
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 
   // ------------------------------------------------------------ commissions
@@ -389,7 +395,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_userId_and_read", ["userId", "read"])
-    .index("by_userId", ["userId"]),
+    .index("by_userId", ["userId"])
+    .index("by_userId_and_createdAt", ["userId", "createdAt"]),
 
   // --------------------------------------------------------- chapaPayments
   chapaPayments: defineTable({
@@ -411,6 +418,7 @@ export default defineSchema({
   })
     .index("by_txRef", ["txRef"])
     .index("by_userId", ["userId"])
+    .index("by_userId_and_createdAt", ["userId", "createdAt"])
     .index("by_status", ["status"]),
 
   // -------------------------------------------------------- financialLedger
@@ -437,6 +445,8 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"])
     .index("by_userId_and_createdAt", ["userId", "createdAt"])
+    .index("by_userId_and_entryType_and_createdAt", ["userId", "entryType", "createdAt"])
+    .index("by_entryType_and_createdAt", ["entryType", "createdAt"])
     .index("by_idempotencyKey", ["idempotencyKey"])
     .index("by_referenceType_and_referenceId", ["referenceType", "referenceId"])
     .index("by_createdAt", ["createdAt"]),
@@ -628,7 +638,9 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_status_and_startsAt", ["status", "startsAt"])
-    .index("by_startsAt", ["startsAt"]),
+    .index("by_startsAt", ["startsAt"])
+    .index("by_title", ["title"])
+    .index("by_createdAt", ["createdAt"]),
 
   // ------------------------------------------------- tournamentParticipants
   tournamentParticipants: defineTable({
@@ -666,6 +678,7 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
   })
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
+    .index("by_tournamentId_and_createdAt", ["tournamentId", "createdAt"])
     .index("by_tournamentId_and_whiteId", ["tournamentId", "whiteId"])
     .index("by_tournamentId_and_blackId", ["tournamentId", "blackId"])
     .index("by_gameId", ["gameId"]),
@@ -725,6 +738,8 @@ export default defineSchema({
     .index("by_gameId", ["gameId"])
     .index("by_playerId", ["playerId"])
     .index("by_isFlagged", ["isFlagged"])
+    .index("by_isFlagged_and_suspicionScore", ["isFlagged", "suspicionScore"])
+    .index("by_isFlagged_and_createdAt", ["isFlagged", "createdAt"])
     .index("by_suspicionScore", ["suspicionScore"]),
 
   // -------------------------------------------------- fairPlayReports
@@ -752,6 +767,8 @@ export default defineSchema({
     resolvedAt: v.optional(v.number()),
   })
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_createdAt", ["createdAt"])
     .index("by_reportedPlayerId", ["reportedPlayerId"])
     .index("by_gameId", ["gameId"])
     .index("by_gameId_and_reporterId", ["gameId", "reporterId"]),
@@ -787,8 +804,10 @@ export default defineSchema({
     resolvedBy: v.optional(v.string()),
   })
     .index("by_userId", ["userId"])
+    .index("by_userId_and_createdAt", ["userId", "createdAt"])
     .index("by_status", ["status"])
     .index("by_category", ["category"])
+    .index("by_category_and_createdAt", ["category", "createdAt"])
     .index("by_createdAt", ["createdAt"])
     .index("by_status_and_createdAt", ["status", "createdAt"]),
 
@@ -943,6 +962,7 @@ export default defineSchema({
   })
     .index("by_withdrawalId", ["withdrawalId"])
     .index("by_playerId", ["playerId"])
+    .index("by_playerId_and_status", ["playerId", "status"])
     .index("by_status", ["status"])
     .index("by_cbe_cbs_voucher", ["cbe_cbs_voucher"])
     .index("by_createdAt", ["createdAt"]),
@@ -960,7 +980,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_payoutId", ["payoutId"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_createdAt", ["createdAt"]),
 
   // 10. paymentChannels (Dynamic status & operating limits)
   paymentChannels: defineTable({

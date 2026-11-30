@@ -12,6 +12,7 @@ import {
   resolvePortalPrincipal,
 } from "./lib/auth";
 import { vPaymentChannelKey, vChannelStatus } from "./financial/validators";
+import { buildCursorPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 /**
  * Authoritative session role query used by Next.js /admin, /owner, and <PlayerSync />.
@@ -230,7 +231,7 @@ export const upsertStaffAccount = mutation({
     if (email) {
       const existingPlayerByEmail = await ctx.db
         .query("players")
-        .filter((q) => q.eq(q.field("email"), email))
+        .withIndex("by_email", (q) => q.eq("email", email))
         .first();
       if (existingPlayerByEmail && !(existingPlayerByEmail as { adminRole?: string }).adminRole) {
         throw new Error(
@@ -564,6 +565,68 @@ export const updateFinancialConfigRates = mutation({
     });
 
     return { ok: true };
+  },
+});
+
+export const listOwnerPayoutsPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireOwner(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("ownerPayoutRequests")
+        .withIndex("by_createdAt")
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db.query("ownerPayoutRequests").withIndex("by_createdAt").take(MAX_COUNT_SCAN),
+    ]);
+
+    return buildCursorPage({
+      items: pageResult.page.map((p) => ({
+        ...p,
+        requestedAmountSantims: Number(p.requestedAmountSantims),
+        distributableCapSantims: Number(p.distributableCapSantims),
+      })),
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
+  },
+});
+
+export const listAuditLogsPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireOwner(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("auditLogs")
+        .withIndex("by_timestamp")
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db.query("auditLogs").withIndex("by_timestamp").take(MAX_COUNT_SCAN),
+    ]);
+
+    return buildCursorPage({
+      items: pageResult.page,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
   },
 });
 

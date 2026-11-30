@@ -3,6 +3,14 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { query, type QueryCtx } from "./_generated/server";
 import { optionalPlayer } from "./lib/auth";
+import {
+  buildOffsetPage,
+  clampPageNumber,
+  clampPageSize,
+  MAX_COUNT_SCAN,
+  vPaginatedResponse,
+  vPaginationArgs,
+} from "./lib/pagination";
 
 const ONLINE_THRESHOLD_MS = 60_000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -345,5 +353,129 @@ export const searchPlayers = query({
       const presence = presenceMap.get(p._id) ?? { isOnline: false, lastSeen: 0 };
       return toPublicProjection(p, presence);
     });
+  },
+});
+
+/**
+ * 4. searchPlayersPaginated
+ * Server-paginated Players directory (<= 10 per page) with index-backed sorting/filtering
+ * and presence lookup strictly limited to the visible page items.
+ */
+export const searchPlayersPaginated = query({
+  args: {
+    query: v.string(),
+    minRating: v.optional(v.number()),
+    maxRating: v.optional(v.number()),
+    onlineOnly: v.optional(v.boolean()),
+    ...vPaginationArgs,
+  },
+  returns: vPaginatedResponse(vPublicPlayerProjection),
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const caller = await optionalPlayer(ctx);
+    const blockedSet = await getBlockedPlayerIds(ctx, caller?._id);
+    const search = args.query.trim().toLowerCase();
+    const now = Date.now();
+
+    const matchesPlayer = (p: Doc<"players">) => {
+      if (caller && p._id === caller._id) return false;
+      if (blockedSet.has(p._id)) return false;
+      if (p.isFairPlayBanned) return false;
+
+      if (search.length > 0) {
+        const matchUsername =
+          p.usernameLower.includes(search) || p.username.toLowerCase().includes(search);
+        const matchDisplayName = p.displayName ? p.displayName.toLowerCase().includes(search) : false;
+        if (!matchUsername && !matchDisplayName) return false;
+      }
+
+      const rating = p.ratingHuman ?? p.rating;
+      if (args.minRating !== undefined && rating < args.minRating) return false;
+      if (args.maxRating !== undefined && rating > args.maxRating) return false;
+      return true;
+    };
+
+    if (args.onlineOnly) {
+      const onlineRows = await ctx.db
+        .query("userPresence")
+        .withIndex("by_lastSeen", (q) => q.gte("lastSeen", now - ONLINE_THRESHOLD_MS))
+        .order("desc")
+        .take(MAX_COUNT_SCAN);
+
+      const onlineMap = new Map<string, number>();
+      for (const row of onlineRows) {
+        if (!onlineMap.has(row.playerId)) {
+          onlineMap.set(row.playerId, row.lastSeen);
+        }
+      }
+
+      const onlineDocs = (
+        await Promise.all(
+          Array.from(onlineMap.keys()).map((id) => ctx.db.get(id as Id<"players">)),
+        )
+      ).filter((p): p is Doc<"players"> => p !== null && matchesPlayer(p));
+
+      onlineDocs.sort((a, b) => (b.ratingHuman ?? b.rating) - (a.ratingHuman ?? a.rating));
+
+      const paginated = buildOffsetPage(onlineDocs, args.page, pageSize);
+      return {
+        ...paginated,
+        items: paginated.items.map((p) =>
+          toPublicProjection(p, {
+            isOnline: true,
+            lastSeen: onlineMap.get(p._id) ?? now,
+          }),
+        ),
+      };
+    }
+
+    // Read sorted by ratingHuman index instead of unindexed collection scan
+    const indexedPlayers = await ctx.db
+      .query("players")
+      .withIndex("by_ratingHuman", (q) => {
+        if (args.minRating !== undefined && args.maxRating !== undefined) {
+          return q.gte("ratingHuman", args.minRating).lte("ratingHuman", args.maxRating);
+        }
+        if (args.minRating !== undefined) {
+          return q.gte("ratingHuman", args.minRating);
+        }
+        if (args.maxRating !== undefined) {
+          return q.lte("ratingHuman", args.maxRating);
+        }
+        return q;
+      })
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
+
+    const matched = indexedPlayers.filter(matchesPlayer);
+    const totalCount = matched.length;
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    const page = clampPageNumber(args.page, totalPages);
+    const start = (page - 1) * pageSize;
+    const pagePlayers = matched.slice(start, start + pageSize);
+
+    const presenceMap = await getPresenceMap(
+      ctx,
+      pagePlayers.map((p) => p._id),
+      now,
+    );
+
+    const items = pagePlayers.map((p) => {
+      const presence = presenceMap.get(p._id) ?? { isOnline: false, lastSeen: 0 };
+      return toPublicProjection(p, presence);
+    });
+
+    const isDone = start + items.length >= totalCount;
+    return {
+      items,
+      page,
+      pageSize,
+      totalCount,
+      totalPages,
+      hasPrevious: page > 1,
+      hasNext: !isDone,
+      continueCursor: isDone ? null : String(page + 1),
+      isDone,
+    };
   },
 });

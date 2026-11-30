@@ -61,6 +61,14 @@ import {
   vMoveResult,
 } from "./lib/returns";
 import { vColour, vDifficulty, vGameMode, vPromotionPiece } from "./lib/validators";
+import {
+  buildCursorPage,
+  clampPageNumber,
+  clampPageSize,
+  MAX_COUNT_SCAN,
+  vPaginatedResponse,
+  vPaginationArgs,
+} from "./lib/pagination";
 import { applyMoveToClockServer, determineTimeoutResult, isTimedOut, type ClockState, type ClockConfig } from "./lib/clockEngine";
 
 /* ------------------------------------------------------------------ helpers */
@@ -109,17 +117,15 @@ function moveResult(
   return result;
 }
 
-async function toGameSummary(
-  ctx: QueryCtx,
+function buildGameSummaryRow(
   game: Doc<"games">,
   viewerId: Id<"players">,
+  opponent: Doc<"players"> | null,
+  includePgn = false,
 ) {
   const myColour = colourOf(game, viewerId);
   const opponentColour: Colour =
     myColour === null ? "b" : otherColour(myColour);
-  const opponentId = opponentColour === "w" ? game.whiteId : game.blackId;
-  const opponent =
-    opponentId === null ? null : await ctx.db.get("players", opponentId);
 
   const summary: {
     _id: Id<"games">;
@@ -154,13 +160,48 @@ async function toGameSummary(
     stake: game.stake,
     timeControlKey: game.timeControlKey,
     fen: game.fen,
-    pgn: game.pgn,
   };
+  if (includePgn) summary.pgn = game.pgn;
   if (game.difficulty !== undefined) summary.difficulty = game.difficulty;
   if (game.winner !== undefined) summary.winner = game.winner;
   if (game.endReason !== undefined) summary.endReason = game.endReason as any;
   if (game.endedAt !== undefined) summary.endedAt = game.endedAt;
   return summary;
+}
+
+async function toGameSummaries(
+  ctx: QueryCtx,
+  games: Doc<"games">[],
+  viewerId: Id<"players">,
+  includePgn = false,
+) {
+  const opponentIds = Array.from(
+    new Set(
+      games
+        .map((game) => {
+          const myColour = colourOf(game, viewerId);
+          const opponentColour: Colour =
+            myColour === null ? "b" : otherColour(myColour);
+          return opponentColour === "w" ? game.whiteId : game.blackId;
+        })
+        .filter((id): id is Id<"players"> => id !== null),
+    ),
+  );
+  const opponentDocs = await Promise.all(
+    opponentIds.map((id) => ctx.db.get("players", id)),
+  );
+  const opponentMap = new Map(
+    opponentIds.map((id, i) => [id, opponentDocs[i]] as const),
+  );
+
+  return games.map((game) => {
+    const myColour = colourOf(game, viewerId);
+    const opponentColour: Colour =
+      myColour === null ? "b" : otherColour(myColour);
+    const opponentId = opponentColour === "w" ? game.whiteId : game.blackId;
+    const opponent = opponentId === null ? null : (opponentMap.get(opponentId) ?? null);
+    return buildGameSummaryRow(game, viewerId, opponent, includePgn);
+  });
 }
 
 /* ---------------------------------------------------------------- creation */
@@ -314,6 +355,16 @@ export const myActiveGame = query({
   },
 });
 
+/** Fetch PGN string on demand for copy/export actions without bloating game list payloads. */
+export const getGamePgn = query({
+  args: { gameId: v.id("games") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const game = await ctx.db.get("games", args.gameId);
+    return game === null ? null : game.pgn;
+  },
+});
+
 /** FR-53 — the caller's own history. */
 export const myRecentGames = query({
   args: { limit: v.number() },
@@ -322,6 +373,27 @@ export const myRecentGames = query({
     const player = await optionalPlayer(ctx);
     if (player === null) return [];
     return await recentGamesFor(ctx, player._id, args.limit);
+  },
+});
+
+/** Paginated recent games for Play lobby / lightweight tables (<= 10 per page). */
+export const myRecentGamesPaginated = query({
+  args: { ...vPaginationArgs },
+  returns: vPaginatedResponse(vGameSummary),
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (player === null) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
+    }
+    return await queryPlayerGamesPage(ctx, player._id, {}, args);
   },
 });
 
@@ -342,6 +414,38 @@ export const gamesForProfile = query({
   },
 });
 
+/** Paginated match history / replays for a public profile (<= 10 per page). */
+export const gamesForProfilePaginated = query({
+  args: {
+    username: v.string(),
+    result: v.optional(
+      v.union(v.literal("all"), v.literal("win"), v.literal("loss"), v.literal("draw")),
+    ),
+    ...vPaginationArgs,
+  },
+  returns: vPaginatedResponse(vGameSummary),
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await ctx.db
+      .query("players")
+      .withIndex("by_usernameLower", (q) =>
+        q.eq("usernameLower", args.username.toLowerCase()),
+      )
+      .first();
+    if (player === null) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
+    }
+    return await queryPlayerGamesPage(ctx, player._id, { result: args.result }, args);
+  },
+});
+
 /**
  * Detailed filtered match history query supporting mode, result, and staked-only filters.
  */
@@ -357,45 +461,52 @@ export const getPlayerGames = query({
     const player = await optionalPlayer(ctx);
     if (player === null) return [];
     const limit = clampLimit(args.limit ?? 50, 100);
+    const matches = await loadFilteredPlayerGames(ctx, player._id, {
+      mode: args.mode,
+      result: args.result,
+      stakedOnly: args.stakedOnly,
+    });
+    return await toGameSummaries(ctx, matches.slice(0, limit), player._id, true);
+  },
+});
 
-    const asWhite = await ctx.db
-      .query("games")
-      .withIndex("by_whiteId_and_createdAt", (q) => q.eq("whiteId", player._id))
-      .order("desc")
-      .take(limit);
-    const asBlack = await ctx.db
-      .query("games")
-      .withIndex("by_blackId_and_createdAt", (q) => q.eq("blackId", player._id))
-      .order("desc")
-      .take(limit);
-
-    let merged = [...asWhite, ...asBlack]
-      .sort((a, b) => b.createdAt - a.createdAt);
-
-    if (args.mode !== undefined) {
-      merged = merged.filter((g) => g.mode === args.mode);
+/**
+ * Server-paginated match history & replays query (<= 10 per page).
+ * Supports cursor/keyset pagination + mode, result, stakedOnly, and opponent search.
+ */
+export const getPlayerGamesPaginated = query({
+  args: {
+    ...vPaginationArgs,
+    mode: v.optional(vGameMode),
+    result: v.optional(v.union(v.literal("all"), v.literal("win"), v.literal("loss"), v.literal("draw"))),
+    stakedOnly: v.optional(v.boolean()),
+    search: v.optional(v.string()),
+  },
+  returns: vPaginatedResponse(vGameSummary),
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (player === null) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
     }
-    if (args.stakedOnly) {
-      merged = merged.filter((g) => (g.stake ?? 0) > 0);
-    }
-
-    const summaries = [];
-    for (const game of merged) {
-      const summary = await toGameSummary(ctx, game, player._id);
-      if (args.result && args.result !== "all") {
-        const isWin = (summary.myColour === "w" && summary.winner === "w") || (summary.myColour === "b" && summary.winner === "b");
-        const isLoss = (summary.myColour === "w" && summary.winner === "b") || (summary.myColour === "b" && summary.winner === "w");
-        const isDraw = summary.winner === "draw";
-
-        if (args.result === "win" && !isWin) continue;
-        if (args.result === "loss" && !isLoss) continue;
-        if (args.result === "draw" && !isDraw) continue;
-      }
-      summaries.push(summary);
-      if (summaries.length >= limit) break;
-    }
-
-    return summaries;
+    return await queryPlayerGamesPage(
+      ctx,
+      player._id,
+      {
+        mode: args.mode,
+        result: args.result,
+        stakedOnly: args.stakedOnly,
+        search: args.search,
+      },
+      args,
+    );
   },
 });
 
@@ -479,26 +590,174 @@ export const getPlayerHistoryStats = query({
   },
 });
 
+type PlayerGameFilters = {
+  mode?: Doc<"games">["mode"];
+  result?: "all" | "win" | "loss" | "draw";
+  stakedOnly?: boolean;
+  search?: string;
+};
+
+function matchesGameBaseFilters(
+  game: Doc<"games">,
+  viewerId: Id<"players">,
+  filters: PlayerGameFilters,
+): boolean {
+  if (filters.mode !== undefined && game.mode !== filters.mode) return false;
+  if (filters.stakedOnly && (game.stake ?? 0) <= 0) return false;
+  if (filters.result && filters.result !== "all") {
+    const myColour = colourOf(game, viewerId);
+    const isWin =
+      (myColour === "w" && game.winner === "w") ||
+      (myColour === "b" && game.winner === "b");
+    const isLoss =
+      (myColour === "w" && game.winner === "b") ||
+      (myColour === "b" && game.winner === "w");
+    const isDraw = game.winner === "draw";
+    if (filters.result === "win" && !isWin) return false;
+    if (filters.result === "loss" && !isLoss) return false;
+    if (filters.result === "draw" && !isDraw) return false;
+  }
+  return true;
+}
+
+async function loadFilteredPlayerGames(
+  ctx: QueryCtx,
+  playerId: Id<"players">,
+  filters: PlayerGameFilters,
+): Promise<Doc<"games">[]> {
+  const [asWhite, asBlack] = await Promise.all([
+    ctx.db
+      .query("games")
+      .withIndex("by_whiteId_and_createdAt", (q) => q.eq("whiteId", playerId))
+      .order("desc")
+      .take(MAX_COUNT_SCAN),
+    ctx.db
+      .query("games")
+      .withIndex("by_blackId_and_createdAt", (q) => q.eq("blackId", playerId))
+      .order("desc")
+      .take(MAX_COUNT_SCAN),
+  ]);
+
+  const seenIds = new Set<string>();
+  const merged: Doc<"games">[] = [];
+  for (const g of [...asWhite, ...asBlack].sort((a, b) => b.createdAt - a.createdAt)) {
+    if (seenIds.has(g._id)) continue;
+    seenIds.add(g._id);
+    if (matchesGameBaseFilters(g, playerId, filters)) {
+      merged.push(g);
+    }
+  }
+  return merged;
+}
+
+async function queryPlayerGamesPage(
+  ctx: QueryCtx,
+  playerId: Id<"players">,
+  filters: PlayerGameFilters,
+  pagination: { cursor?: string | null; page?: number; pageSize?: number },
+) {
+  const pageSize = clampPageSize(pagination.pageSize);
+  const allFiltered = await loadFilteredPlayerGames(ctx, playerId, filters);
+  const searchLower = filters.search?.trim().toLowerCase() ?? "";
+
+  if (searchLower.length > 0) {
+    const allSummaries = await toGameSummaries(ctx, allFiltered, playerId, false);
+    const matching = allSummaries.filter((s) =>
+      s.opponentName.toLowerCase().includes(searchLower),
+    );
+    const totalCount = matching.length;
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    const page = clampPageNumber(pagination.page, totalPages);
+    const start = (page - 1) * pageSize;
+    const items = matching.slice(start, start + pageSize);
+    const isDone = start + items.length >= totalCount;
+    return buildCursorPage({
+      items,
+      page,
+      pageSize,
+      totalCount,
+      continueCursor: isDone ? null : String(page + 1),
+      isDone,
+    });
+  }
+
+  const totalCount = allFiltered.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  let pageDocs: Doc<"games">[] = [];
+  let page = 1;
+  let isDone = true;
+  let continueCursor: string | null = null;
+
+  if (pagination.cursor) {
+    try {
+      const parsed = JSON.parse(pagination.cursor) as { ts: number; id: string };
+      const idx = allFiltered.findIndex(
+        (g) => g.createdAt < parsed.ts || (g.createdAt === parsed.ts && String(g._id) < parsed.id),
+      );
+      const start = idx === -1 ? totalCount : idx;
+      pageDocs = allFiltered.slice(start, start + pageSize);
+      page = clampPageNumber(pagination.page, totalPages);
+      isDone = start + pageDocs.length >= totalCount;
+      const lastDoc = pageDocs[pageDocs.length - 1];
+      continueCursor = !isDone && lastDoc
+        ? JSON.stringify({ ts: lastDoc.createdAt, id: String(lastDoc._id) })
+        : null;
+    } catch {
+      pageDocs = allFiltered.slice(0, pageSize);
+      isDone = pageDocs.length >= totalCount;
+      const lastDoc = pageDocs[pageDocs.length - 1];
+      continueCursor = !isDone && lastDoc
+        ? JSON.stringify({ ts: lastDoc.createdAt, id: String(lastDoc._id) })
+        : null;
+    }
+  } else {
+    page = clampPageNumber(pagination.page, totalPages);
+    const start = (page - 1) * pageSize;
+    pageDocs = allFiltered.slice(start, start + pageSize);
+    isDone = start + pageDocs.length >= totalCount;
+    const lastDoc = pageDocs[pageDocs.length - 1];
+    continueCursor = !isDone && lastDoc
+      ? JSON.stringify({ ts: lastDoc.createdAt, id: String(lastDoc._id) })
+      : null;
+  }
+
+  const items = await toGameSummaries(ctx, pageDocs, playerId, false);
+  return buildCursorPage({
+    items,
+    page,
+    pageSize,
+    totalCount,
+    continueCursor,
+    isDone,
+  });
+}
+
 async function recentGamesFor(ctx: QueryCtx, playerId: Id<"players">, rawLimit: number) {
   const limit = clampLimit(rawLimit, MAX_RECENT_GAMES);
-  const asWhite = await ctx.db
-    .query("games")
-    .withIndex("by_whiteId_and_createdAt", (q) => q.eq("whiteId", playerId))
-    .order("desc")
-    .take(limit);
-  const asBlack = await ctx.db
-    .query("games")
-    .withIndex("by_blackId_and_createdAt", (q) => q.eq("blackId", playerId))
-    .order("desc")
-    .take(limit);
+  const [asWhite, asBlack] = await Promise.all([
+    ctx.db
+      .query("games")
+      .withIndex("by_whiteId_and_createdAt", (q) => q.eq("whiteId", playerId))
+      .order("desc")
+      .take(limit),
+    ctx.db
+      .query("games")
+      .withIndex("by_blackId_and_createdAt", (q) => q.eq("blackId", playerId))
+      .order("desc")
+      .take(limit),
+  ]);
 
+  const seenIds = new Set<string>();
   const merged = [...asWhite, ...asBlack]
     .sort((a, b) => b.createdAt - a.createdAt)
+    .filter((g) => {
+      if (seenIds.has(g._id)) return false;
+      seenIds.add(g._id);
+      return true;
+    })
     .slice(0, limit);
 
-  const out = [];
-  for (const game of merged) out.push(await toGameSummary(ctx, game, playerId));
-  return out;
+  return await toGameSummaries(ctx, merged, playerId, false);
 }
 
 /* ------------------------------------------------------------------- moves */

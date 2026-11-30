@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { mutation, query, internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
+import { buildCursorPage, buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 
@@ -127,11 +128,93 @@ export const getMyNotifications = query({
     const limit = Math.min(Math.max(1, args.limit ?? 30), 50);
     const notifications = await ctx.db
       .query("notifications")
-      .withIndex("by_userId", (q) => q.eq("userId", player._id))
+      .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
       .order("desc")
       .take(limit);
 
     return notifications;
+  },
+});
+
+export const getMyNotificationsPaginated = query({
+  args: {
+    filter: v.optional(
+      v.union(
+        v.literal("all"),
+        v.literal("unread"),
+        v.literal("challenges"),
+        v.literal("finance"),
+        v.literal("social"),
+      ),
+    ),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
+    }
+
+    const filter = args.filter ?? "all";
+    if (filter === "all") {
+      const [pageResult, totalRows] = await Promise.all([
+        ctx.db
+          .query("notifications")
+          .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+          .order("desc")
+          .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+        ctx.db
+          .query("notifications")
+          .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+          .take(MAX_COUNT_SCAN),
+      ]);
+      return buildCursorPage({
+        items: pageResult.page,
+        page: args.page,
+        pageSize,
+        totalCount: totalRows.length,
+        continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+        isDone: pageResult.isDone,
+      });
+    }
+
+    const rows =
+      filter === "unread"
+        ? await ctx.db
+            .query("notifications")
+            .withIndex("by_userId_and_read", (q) => q.eq("userId", player._id).eq("read", false))
+            .order("desc")
+            .take(MAX_COUNT_SCAN)
+        : (
+            await ctx.db
+              .query("notifications")
+              .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+              .order("desc")
+              .take(MAX_COUNT_SCAN)
+          ).filter((n) => {
+            if (filter === "challenges") return n.type.startsWith("challenge_");
+            if (filter === "finance") {
+              return (
+                n.type.startsWith("deposit_") ||
+                n.type.startsWith("withdrawal_") ||
+                n.type.startsWith("chapa_")
+              );
+            }
+            if (filter === "social") return n.type.startsWith("friend_");
+            return true;
+          });
+
+    return buildOffsetPage(rows, args.page, pageSize);
   },
 });
 

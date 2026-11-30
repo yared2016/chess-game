@@ -6,6 +6,7 @@ import { mutation, query } from "./_generated/server";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 import { START_RATING, applyDelta } from "./lib/elo";
 import { TACTICAL_PUZZLES_DATA, type TacticalPuzzleDef } from "./puzzlesData";
+import { buildOffsetPage, clampPageSize } from "./lib/pagination";
 
 const K_PUZZLE = 24;
 
@@ -55,6 +56,40 @@ export const listPuzzles = query({
 
     const limit = args.limit ?? 50;
     return results.slice(0, limit);
+  },
+});
+
+export const listPuzzlesPaginated = query({
+  args: {
+    theme: v.optional(v.string()),
+    difficulty: v.optional(v.string()),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    let dbPuzzles = await ctx.db.query("puzzles").collect();
+    if (dbPuzzles.length === 0) {
+      dbPuzzles = TACTICAL_PUZZLES_DATA as any;
+    }
+
+    let results = dbPuzzles;
+    if (args.theme && args.theme !== "all") {
+      results = results.filter((p) => p.themes.includes(args.theme!));
+    }
+    if (args.difficulty && args.difficulty !== "all") {
+      if (args.difficulty === "beginner") {
+        results = results.filter((p) => p.rating < 1100);
+      } else if (args.difficulty === "intermediate") {
+        results = results.filter((p) => p.rating >= 1100 && p.rating < 1400);
+      } else if (args.difficulty === "advanced") {
+        results = results.filter((p) => p.rating >= 1400 && p.rating < 1800);
+      } else if (args.difficulty === "master") {
+        results = results.filter((p) => p.rating >= 1800);
+      }
+    }
+
+    return buildOffsetPage(results, args.page, pageSize);
   },
 });
 

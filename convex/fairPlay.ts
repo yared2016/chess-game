@@ -5,6 +5,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin, requirePlayer, optionalPlayer } from "./lib/auth";
+import { buildCursorPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 export interface SuspicionMetrics {
   tabBlurCount: number;
@@ -219,7 +220,7 @@ export const listFlaggedGames = query({
     const limit = args.limit ?? 50;
     return await ctx.db
       .query("fairPlayTelemetry")
-      .withIndex("by_isFlagged", (q) => q.eq("isFlagged", true))
+      .withIndex("by_isFlagged_and_createdAt", (q) => q.eq("isFlagged", true))
       .order("desc")
       .take(limit);
   },
@@ -230,11 +231,100 @@ export const listReports = query({
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     const limit = args.limit ?? 50;
-    let reports = await ctx.db.query("fairPlayReports").order("desc").take(limit);
     if (args.status && args.status !== "all") {
-      reports = reports.filter((r) => r.status === args.status);
+      return await ctx.db
+        .query("fairPlayReports")
+        .withIndex("by_status_and_createdAt", (q) =>
+          q.eq("status", args.status as "pending" | "reviewed_clean" | "banned" | "warned"),
+        )
+        .order("desc")
+        .take(limit);
     }
-    return reports;
+    return await ctx.db
+      .query("fairPlayReports")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(limit);
+  },
+});
+
+export const listFlaggedGamesPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("fairPlayTelemetry")
+        .withIndex("by_isFlagged_and_createdAt", (q) => q.eq("isFlagged", true))
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db
+        .query("fairPlayTelemetry")
+        .withIndex("by_isFlagged_and_createdAt", (q) => q.eq("isFlagged", true))
+        .take(MAX_COUNT_SCAN),
+    ]);
+    return buildCursorPage({
+      items: pageResult.page,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
+  },
+});
+
+export const listReportsPaginated = query({
+  args: {
+    status: v.optional(v.string()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const [pageResult, totalRows] =
+      args.status && args.status !== "all"
+        ? await Promise.all([
+            ctx.db
+              .query("fairPlayReports")
+              .withIndex("by_status_and_createdAt", (q) =>
+                q.eq("status", args.status as "pending" | "reviewed_clean" | "banned" | "warned"),
+              )
+              .order("desc")
+              .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+            ctx.db
+              .query("fairPlayReports")
+              .withIndex("by_status_and_createdAt", (q) =>
+                q.eq("status", args.status as "pending" | "reviewed_clean" | "banned" | "warned"),
+              )
+              .take(MAX_COUNT_SCAN),
+          ])
+        : await Promise.all([
+            ctx.db
+              .query("fairPlayReports")
+              .withIndex("by_createdAt")
+              .order("desc")
+              .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+            ctx.db
+              .query("fairPlayReports")
+              .withIndex("by_createdAt")
+              .take(MAX_COUNT_SCAN),
+          ]);
+    return buildCursorPage({
+      items: pageResult.page,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
   },
 });
 
@@ -242,22 +332,28 @@ export const getFairPlayStats = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const flagged = await ctx.db
-      .query("fairPlayTelemetry")
-      .withIndex("by_isFlagged", (q) => q.eq("isFlagged", true))
-      .collect();
+    const [flagged, pendingReportsRows, bannedPlayersRows, allPlayers] = await Promise.all([
+      ctx.db
+        .query("fairPlayTelemetry")
+        .withIndex("by_isFlagged", (q) => q.eq("isFlagged", true))
+        .collect(),
+      ctx.db
+        .query("fairPlayReports")
+        .withIndex("by_status", (q) => q.eq("status", "pending"))
+        .collect(),
+      ctx.db
+        .query("players")
+        .withIndex("by_isFairPlayBanned", (q) => q.eq("isFairPlayBanned", true))
+        .collect(),
+      ctx.db.query("players").take(500),
+    ]);
 
-    const reports = await ctx.db.query("fairPlayReports").collect();
-    const pendingReports = reports.filter((r) => r.status === "pending").length;
-
-    const players = await ctx.db.query("players").collect();
-    const bannedPlayers = players.filter((p) => p.isFairPlayBanned).length;
-    const warnedPlayers = players.filter((p) => p.fairPlayWarning).length;
+    const warnedPlayers = allPlayers.filter((p) => p.fairPlayWarning).length;
 
     return {
       totalFlaggedGames: flagged.length,
-      pendingReports,
-      bannedPlayers,
+      pendingReports: pendingReportsRows.length,
+      bannedPlayers: bannedPlayersRows.length,
       warnedPlayers,
     };
   },

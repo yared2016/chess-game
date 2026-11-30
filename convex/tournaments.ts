@@ -8,6 +8,7 @@ import type { Id } from "./_generated/dataModel";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 import { DEFAULT_FEN } from "./lib/constants";
 import { parseTimeControlKey, classifyOnline } from "./lib/timeControl";
+import { buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 export const listTournaments = query({
   args: {
@@ -35,6 +36,119 @@ export const listTournaments = query({
       return updated;
     }
     return updated.filter((t) => t.status === args.status);
+  },
+});
+
+/**
+ * Paginated tournament listings (<= 10 per page) with optional status & search filtering.
+ */
+export const listTournamentsPaginated = query({
+  args: {
+    status: v.optional(v.string()),
+    search: v.optional(v.string()),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const all = await ctx.db
+      .query("tournaments")
+      .withIndex("by_startsAt")
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
+
+    const now = Date.now();
+    const searchLower = args.search?.trim().toLowerCase() ?? "";
+
+    const updated = all
+      .map((t) => {
+        let currentStatus: "upcoming" | "active" | "completed" = t.status;
+        if (now >= t.endsAt) {
+          currentStatus = "completed";
+        } else if (now >= t.startsAt) {
+          currentStatus = "active";
+        } else {
+          currentStatus = "upcoming";
+        }
+        return { ...t, status: currentStatus };
+      })
+      .filter((t) => {
+        if (args.status && args.status !== "all" && t.status !== args.status) {
+          return false;
+        }
+        if (searchLower.length > 0) {
+          return (
+            t.title.toLowerCase().includes(searchLower) ||
+            t.description.toLowerCase().includes(searchLower) ||
+            t.timeControlKey.toLowerCase().includes(searchLower)
+          );
+        }
+        return true;
+      });
+
+    return buildOffsetPage(updated, args.page, pageSize);
+  },
+});
+
+/**
+ * Paginated tournament participation history for the signed-in player (<= 10 per page).
+ */
+export const myTournamentHistoryPaginated = query({
+  args: {
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildOffsetPage([], 1, pageSize);
+    }
+
+    const participations = await ctx.db
+      .query("tournamentParticipants")
+      .withIndex("by_playerId", (q) => q.eq("playerId", player._id))
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
+
+    const pagedRefs = buildOffsetPage(participations, args.page, pageSize);
+    const tournamentDocs = await Promise.all(
+      pagedRefs.items.map((p) => ctx.db.get("tournaments", p.tournamentId)),
+    );
+    const now = Date.now();
+
+    const items = pagedRefs.items.map((part, i) => {
+      const t = tournamentDocs[i];
+      let status: "upcoming" | "active" | "completed" = t?.status ?? "completed";
+      if (t) {
+        if (now >= t.endsAt) status = "completed";
+        else if (now >= t.startsAt) status = "active";
+        else status = "upcoming";
+      }
+      return {
+        participationId: part._id,
+        tournamentId: part.tournamentId,
+        title: t?.title ?? "Tournament",
+        format: t?.format ?? "arena",
+        timeControlKey: t?.timeControlKey ?? "-",
+        status,
+        startsAt: t?.startsAt ?? part.joinedAt,
+        endsAt: t?.endsAt ?? part.joinedAt,
+        prizePool: t?.prizePool ?? 0,
+        score: part.score,
+        gamesPlayed: part.gamesPlayed,
+        wins: part.wins,
+        draws: part.draws,
+        losses: part.losses,
+        streak: part.streak,
+        joinedAt: part.joinedAt,
+      };
+    });
+
+    return {
+      ...pagedRefs,
+      items,
+    };
   },
 });
 

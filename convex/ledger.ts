@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { requireAdmin, requirePlayer, optionalPlayer } from "./lib/auth";
 import { vLedgerEntryType } from "./lib/validators";
+import { buildCursorPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 
@@ -82,9 +83,55 @@ export const myLedger = query({
 
     return await ctx.db
       .query("financialLedger")
-      .withIndex("by_userId", (q) => q.eq("userId", player._id))
+      .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
       .order("desc")
       .take(limit);
+  },
+});
+
+/**
+ * Cursor-paginated ledger history (<= 10 per page) backed by composite index.
+ */
+export const myLedgerPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
+    }
+
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("financialLedger")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db
+        .query("financialLedger")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .take(MAX_COUNT_SCAN),
+    ]);
+
+    return buildCursorPage({
+      items: pageResult.page,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
   },
 });
 

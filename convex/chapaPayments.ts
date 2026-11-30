@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 import { vChapaPaymentStatus } from "./lib/validators";
+import { buildCursorPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 /**
  * Create a pending Chapa payment record. Called from the Next.js API route
@@ -431,9 +432,53 @@ export const myPayments = query({
     if (!player) return [];
     return await ctx.db
       .query("chapaPayments")
-      .withIndex("by_userId", (q) => q.eq("userId", player._id))
+      .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
       .order("desc")
       .take(50);
+  },
+});
+
+/** Cursor-paginated user Chapa payment history (<= 10 per page). */
+export const myPaymentsPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
+    }
+
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("chapaPayments")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db
+        .query("chapaPayments")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .take(MAX_COUNT_SCAN),
+    ]);
+
+    return buildCursorPage({
+      items: pageResult.page,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
   },
 });
 

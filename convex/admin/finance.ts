@@ -4,6 +4,7 @@ import { mutation, query } from "../_generated/server";
 import { requireAdmin } from "../lib/auth";
 import { vFeeMode } from "../lib/validators";
 import { postLedgerEntry } from "../ledger";
+import { buildCursorPage, clampPageSize, MAX_COUNT_SCAN } from "../lib/pagination";
 
 /**
  * Freeze a user's wallet. Blocks deposits, withdrawals, and match entries.
@@ -203,6 +204,76 @@ export const financialReconciliation = query({
         createdAt: w.createdAt,
       })),
     };
+  },
+});
+
+/**
+ * Paginated administrative financial reconciliation (<= 10 rows per page per table).
+ */
+export const financialReconciliationPaginated = query({
+  args: {
+    kind: v.union(v.literal("deposits"), v.literal("withdrawals")),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+
+    if (args.kind === "deposits") {
+      const [pageResult, totalRows] = await Promise.all([
+        ctx.db
+          .query("financialDeposits")
+          .order("desc")
+          .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+        ctx.db.query("financialDeposits").take(MAX_COUNT_SCAN),
+      ]);
+      return buildCursorPage({
+        items: pageResult.page.map((d) => ({
+          id: d._id,
+          ref: d.internalTxRef,
+          providerRef: d.providerTxId,
+          creditEtb: d.requestedCreditSantims / 100,
+          feeEtb: d.providerFeeSantims / 100,
+          grossEtb: d.grossAmountSantims / 100,
+          status: d.status,
+          bankName: undefined as string | undefined,
+          createdAt: d.createdAt,
+        })),
+        page: args.page,
+        pageSize,
+        totalCount: totalRows.length,
+        continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+        isDone: pageResult.isDone,
+      });
+    }
+
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("financialWithdrawals")
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db.query("financialWithdrawals").take(MAX_COUNT_SCAN),
+    ]);
+    return buildCursorPage({
+      items: pageResult.page.map((w) => ({
+        id: w._id,
+        ref: w.internalTransferRef,
+        providerRef: w.providerTransferId,
+        creditEtb: w.requestedAmountSantims / 100,
+        feeEtb: w.providerFeeSantims / 100,
+        grossEtb: w.requestedAmountSantims / 100,
+        status: w.status,
+        bankName: w.bankName,
+        createdAt: w.createdAt,
+      })),
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
   },
 });
 

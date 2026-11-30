@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { optionalPlayer, requireAdmin, requireIdentity, requirePlayer } from "./lib/auth";
+import { buildCursorPage, buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 import {
   vFeedbackCategory,
   vFeedbackStatus,
@@ -310,7 +311,7 @@ export async function checkMatchContext(
     if (!tourney) {
       tourney = await ctx.db
         .query("tournaments")
-        .filter((q: any) => q.eq(q.field("title"), cleanTourneyId))
+        .withIndex("by_title", (q: any) => q.eq("title", cleanTourneyId))
         .first();
     }
 
@@ -469,6 +470,56 @@ export const getMyFeedback = query({
   },
 });
 
+/** Paginated tickets submitted by the authenticated player (<= 10 per page) */
+export const getMyFeedbackPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
+    }
+
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("feedback")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db
+        .query("feedback")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .take(MAX_COUNT_SCAN),
+    ]);
+
+    const sanitized = pageResult.page.map((item) => {
+      const copy = { ...item };
+      delete (copy as { adminNotes?: string }).adminNotes;
+      return copy;
+    });
+
+    return buildCursorPage({
+      items: sanitized,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
+  },
+});
+
 /** Retrieve presigned download URL for an attachment if owner or admin */
 export const getAttachmentUrl = query({
   args: {
@@ -532,6 +583,12 @@ export const adminList = query({
         .withIndex("by_status_and_createdAt", (q) => q.eq("status", args.status!))
         .order("desc")
         .collect();
+    } else if (args.category) {
+      items = await ctx.db
+        .query("feedback")
+        .withIndex("by_category_and_createdAt", (q) => q.eq("category", args.category!))
+        .order("desc")
+        .collect();
     } else {
       items = await ctx.db
         .query("feedback")
@@ -563,6 +620,106 @@ export const adminList = query({
     }
 
     return items;
+  },
+});
+
+/** Admin: paginated feedback tickets (<= 10 per page) */
+export const adminListPaginated = query({
+  args: {
+    category: v.optional(vFeedbackCategory),
+    status: v.optional(vFeedbackStatus),
+    search: v.optional(v.string()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const hasSearch = Boolean(args.search && args.search.trim().length > 0);
+
+    // Pure single-index native cursor pagination when neither runtime search nor cross-filter is active
+    if (!hasSearch && !(args.status && args.category)) {
+      const [pageResult, totalRows] = args.status
+        ? await Promise.all([
+            ctx.db
+              .query("feedback")
+              .withIndex("by_status_and_createdAt", (q) => q.eq("status", args.status!))
+              .order("desc")
+              .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+            ctx.db
+              .query("feedback")
+              .withIndex("by_status_and_createdAt", (q) => q.eq("status", args.status!))
+              .take(MAX_COUNT_SCAN),
+          ])
+        : args.category
+          ? await Promise.all([
+              ctx.db
+                .query("feedback")
+                .withIndex("by_category_and_createdAt", (q) => q.eq("category", args.category!))
+                .order("desc")
+                .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+              ctx.db
+                .query("feedback")
+                .withIndex("by_category_and_createdAt", (q) => q.eq("category", args.category!))
+                .take(MAX_COUNT_SCAN),
+            ])
+          : await Promise.all([
+              ctx.db
+                .query("feedback")
+                .withIndex("by_createdAt")
+                .order("desc")
+                .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+              ctx.db
+                .query("feedback")
+                .withIndex("by_createdAt")
+                .take(MAX_COUNT_SCAN),
+            ]);
+
+      return buildCursorPage({
+        items: pageResult.page,
+        page: args.page,
+        pageSize,
+        totalCount: totalRows.length,
+        continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+        isDone: pageResult.isDone,
+      });
+    }
+
+    let items = args.status
+      ? await ctx.db
+          .query("feedback")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", args.status!))
+          .order("desc")
+          .take(MAX_COUNT_SCAN)
+      : args.category
+        ? await ctx.db
+            .query("feedback")
+            .withIndex("by_category_and_createdAt", (q) => q.eq("category", args.category!))
+            .order("desc")
+            .take(MAX_COUNT_SCAN)
+        : await ctx.db
+            .query("feedback")
+            .withIndex("by_createdAt")
+            .order("desc")
+            .take(MAX_COUNT_SCAN);
+
+    if (args.status && args.category) {
+      items = items.filter((item) => item.category === args.category);
+    }
+    if (hasSearch) {
+      const q = args.search!.toLowerCase().trim();
+      items = items.filter(
+        (item) =>
+          item.description.toLowerCase().includes(q) ||
+          item.userName.toLowerCase().includes(q) ||
+          item.userEmail.toLowerCase().includes(q) ||
+          (item.opponentUsername && item.opponentUsername.toLowerCase().includes(q)) ||
+          (item.gameId && item.gameId.toLowerCase().includes(q)),
+      );
+    }
+
+    return buildOffsetPage(items, args.page, pageSize);
   },
 });
 

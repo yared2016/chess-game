@@ -1,11 +1,13 @@
 // convex/deposits.ts
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { requirePlayer, requireAdmin, optionalPlayer } from "./lib/auth";
 import { MIN_DEPOSIT } from "./lib/constants";
 import { vPayoutMethod, vVerificationMethod } from "./lib/validators";
 import { createNotification } from "./notifications";
 import { postLedgerEntry } from "./ledger";
+import { buildCursorPage, buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 const DEPOSIT_CODE_PREFIX = "ABAY";
 const DEPOSIT_CODE_LENGTH = 6;
@@ -39,20 +41,14 @@ export const create = mutation({
 
     const cleanRef = args.transactionReference?.trim();
     if (cleanRef) {
-      const duplicate = await ctx.db
+      const refMatches = await ctx.db
         .query("deposits")
-        .filter((q) =>
-          q.and(
-            q.eq(q.field("transactionReference"), cleanRef),
-            q.or(
-              q.eq(q.field("status"), "pending"),
-              q.eq(q.field("status"), "pending_review"),
-              q.eq(q.field("status"), "approved"),
-              q.eq(q.field("status"), "credited"),
-            ),
-          ),
-        )
-        .first();
+        .withIndex("by_transactionReference", (q) => q.eq("transactionReference", cleanRef))
+        .collect();
+      const duplicate =
+        refMatches.find((d) => d.status === "approved" || d.status === "credited") ??
+        refMatches.find((d) => d.status === "pending" || d.status === "pending_review") ??
+        null;
 
       if (duplicate) {
         if (duplicate.status === "approved" || duplicate.status === "credited") {
@@ -288,20 +284,16 @@ export const autoCreditVerifyEt = mutation({
     const cleanRef = args.transactionReference.trim();
     if (!cleanRef) throw new Error("duplicate-reference");
 
-    // Check duplicate reference in approved or credited deposits
-    const duplicate = await ctx.db
+    // Check duplicate reference in approved or credited deposits via index
+    const refMatches = await ctx.db
       .query("deposits")
-      .filter((q) =>
-        q.and(
-          q.neq(q.field("_id"), deposit._id),
-          q.eq(q.field("transactionReference"), cleanRef),
-          q.or(
-            q.eq(q.field("status"), "approved"),
-            q.eq(q.field("status"), "credited"),
-          ),
-        ),
-      )
-      .first();
+      .withIndex("by_transactionReference", (q) => q.eq("transactionReference", cleanRef))
+      .collect();
+    const duplicate = refMatches.find(
+      (d) =>
+        d._id !== deposit._id &&
+        (d.status === "approved" || d.status === "credited"),
+    );
 
     if (duplicate) {
       throw new Error("duplicate-reference");
@@ -398,18 +390,14 @@ export const creditVerifyEtWebhook = mutation({
     const cleanRef = args.transactionReference.trim();
     if (!cleanRef) return { success: false, reason: "missing-reference" };
 
-    const deposit = await ctx.db
+    const refMatches = await ctx.db
       .query("deposits")
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("transactionReference"), cleanRef),
-          q.or(
-            q.eq(q.field("status"), "pending"),
-            q.eq(q.field("status"), "pending_review"),
-          ),
-        ),
-      )
-      .first();
+      .withIndex("by_transactionReference", (q) => q.eq("transactionReference", cleanRef))
+      .collect();
+    const deposit =
+      refMatches.find(
+        (d) => d.status === "pending" || d.status === "pending_review",
+      ) ?? null;
 
     if (!deposit) return { success: false, reason: "deposit-not-found" };
 
@@ -550,26 +538,40 @@ export const pendingDeposits = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const all = await ctx.db.query("deposits").order("desc").collect();
-
-    const pending = all.filter(
-      (d) => d.status === "pending" || d.status === "pending_review",
+    const [pendingRows, reviewRows] = await Promise.all([
+      ctx.db
+        .query("deposits")
+        .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending"))
+        .order("desc")
+        .take(100),
+      ctx.db
+        .query("deposits")
+        .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending_review"))
+        .order("desc")
+        .take(100),
+    ]);
+    const pending = [...pendingRows, ...reviewRows].sort(
+      (a, b) => b.createdAt - a.createdAt,
     );
 
-    const results = [];
-    for (const d of pending) {
-      const player = await ctx.db.get(d.userId);
-      const screenshotUrl = d.screenshotId
-        ? await ctx.storage.getUrl(d.screenshotId)
-        : null;
-      results.push({
-        ...d,
-        username: player?.username ?? "Unknown",
-        userEmail: player?.email,
-        screenshotUrl,
-      });
-    }
-    return results;
+    const playerIds = Array.from(new Set(pending.map((d) => d.userId)));
+    const playerDocs = await Promise.all(playerIds.map((id) => ctx.db.get(id)));
+    const playerMap = new Map(playerIds.map((id, i) => [id, playerDocs[i]]));
+
+    return await Promise.all(
+      pending.map(async (d) => {
+        const player = playerMap.get(d.userId);
+        const screenshotUrl = d.screenshotId
+          ? await ctx.storage.getUrl(d.screenshotId)
+          : null;
+        return {
+          ...d,
+          username: player?.username ?? "Unknown",
+          userEmail: player?.email,
+          screenshotUrl,
+        };
+      }),
+    );
   },
 });
 
@@ -590,41 +592,90 @@ export const listAdminDeposits = query({
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     const limit = args.limit ?? 100;
-    const all = await ctx.db.query("deposits").order("desc").take(limit);
 
-    let filtered = all;
-    if (args.status && args.status !== "all") {
-      if (args.status === "pending") {
-        filtered = all.filter(
-          (d) => d.status === "pending" || d.status === "pending_review",
-        );
-      } else if (args.status === "approved" || args.status === "credited") {
-        filtered = all.filter(
-          (d) => d.status === "approved" || d.status === "credited",
-        );
-      } else {
-        filtered = all.filter((d) => d.status === args.status);
-      }
+    let filtered;
+    if (!args.status || args.status === "all") {
+      filtered = await ctx.db
+        .query("deposits")
+        .withIndex("by_createdAt")
+        .order("desc")
+        .take(limit);
+    } else if (args.status === "pending") {
+      const [pendingRows, reviewRows] = await Promise.all([
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending"))
+          .order("desc")
+          .take(limit),
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending_review"))
+          .order("desc")
+          .take(limit),
+      ]);
+      filtered = [...pendingRows, ...reviewRows]
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, limit);
+    } else if (args.status === "approved" || args.status === "credited") {
+      const [approvedRows, creditedRows] = await Promise.all([
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "approved"))
+          .order("desc")
+          .take(limit),
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "credited"))
+          .order("desc")
+          .take(limit),
+      ]);
+      filtered = [...approvedRows, ...creditedRows]
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, limit);
+    } else {
+      filtered = await ctx.db
+        .query("deposits")
+        .withIndex("by_status_and_createdAt", (q) => q.eq("status", args.status as "pending_review" | "rejected"))
+        .order("desc")
+        .take(limit);
     }
+
+    const playerIds = Array.from(new Set(filtered.map((d) => d.userId)));
+    const reviewerClerkIds = Array.from(
+      new Set(filtered.map((d) => d.reviewedByClerkId).filter((id): id is string => Boolean(id))),
+    );
+    const reviewerPlayerIds = Array.from(
+      new Set(filtered.map((d) => d.reviewedBy).filter((id): id is NonNullable<typeof id> => Boolean(id))),
+    );
+
+    const [playerDocs, staffDocs, reviewerDocs] = await Promise.all([
+      Promise.all(playerIds.map((id) => ctx.db.get(id))),
+      Promise.all(
+        reviewerClerkIds.map((clerkId) =>
+          ctx.db
+            .query("staffAccounts")
+            .withIndex("by_clerkId", (q) => q.eq("clerkId", clerkId))
+            .first(),
+        ),
+      ),
+      Promise.all(reviewerPlayerIds.map((id) => ctx.db.get(id))),
+    ]);
+
+    const playerMap = new Map(playerIds.map((id, i) => [id, playerDocs[i]]));
+    const staffMap = new Map(reviewerClerkIds.map((id, i) => [id, staffDocs[i]]));
+    const reviewerMap = new Map(reviewerPlayerIds.map((id, i) => [id, reviewerDocs[i]]));
 
     return await Promise.all(
       filtered.map(async (d) => {
-        const player = await ctx.db.get(d.userId);
+        const player = playerMap.get(d.userId);
         const screenshotUrl = d.screenshotId
           ? await ctx.storage.getUrl(d.screenshotId)
           : null;
-        let reviewerName: string | undefined;
-        if (d.reviewedByClerkId) {
-          const staff = await ctx.db
-            .query("staffAccounts")
-            .withIndex("by_clerkId", (q) => q.eq("clerkId", d.reviewedByClerkId!))
-            .first();
-          reviewerName = staff?.displayName;
-        }
-        if (!reviewerName && d.reviewedBy) {
-          const reviewer = await ctx.db.get(d.reviewedBy);
-          reviewerName = reviewer?.username;
-        }
+        const staffName = d.reviewedByClerkId
+          ? staffMap.get(d.reviewedByClerkId)?.displayName
+          : undefined;
+        const reviewerName =
+          staffName ?? (d.reviewedBy ? reviewerMap.get(d.reviewedBy)?.username : undefined);
 
         return {
           ...d,
@@ -649,7 +700,9 @@ export const cleanupTestDeposits = internalMutation({
     for (const ref of refs) {
       const existing = await ctx.db
         .query("deposits")
-        .filter((q) => q.eq(q.field("transactionReference"), ref.trim()))
+        .withIndex("by_transactionReference", (q) =>
+          q.eq("transactionReference", ref.trim()),
+        )
         .collect();
       for (const d of existing) {
         await ctx.db.delete(d._id);
@@ -657,5 +710,230 @@ export const cleanupTestDeposits = internalMutation({
       }
     }
     return { success: true, deletedCount };
+  },
+});
+
+export const myDepositsPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
+    }
+
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("deposits")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db
+        .query("deposits")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .take(MAX_COUNT_SCAN),
+    ]);
+
+    const enriched = await Promise.all(
+      pageResult.page.map(async (d) => ({
+        ...d,
+        screenshotUrl: d.screenshotId ? await ctx.storage.getUrl(d.screenshotId) : null,
+      })),
+    );
+
+    return buildCursorPage({
+      items: enriched,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
+  },
+});
+
+export const listAdminDepositsPaginated = query({
+  args: {
+    status: v.optional(
+      v.union(
+        v.literal("all"),
+        v.literal("pending"),
+        v.literal("pending_review"),
+        v.literal("approved"),
+        v.literal("credited"),
+        v.literal("rejected"),
+      ),
+    ),
+    search: v.optional(v.string()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const hasSearch = Boolean(args.search && args.search.trim().length > 0);
+    const status = args.status ?? "all";
+
+    let pageDocs: Doc<"deposits">[] = [];
+    let totalCount = 0;
+    let continueCursor: string | null = null;
+    let isDone = true;
+
+    const enrichAdminDeposits = async (rows: Doc<"deposits">[]) => {
+      const playerIds = Array.from(new Set(rows.map((d) => d.userId)));
+      const reviewerClerkIds = Array.from(
+        new Set(rows.map((d) => d.reviewedByClerkId).filter((id): id is string => Boolean(id))),
+      );
+      const reviewerPlayerIds = Array.from(
+        new Set(rows.map((d) => d.reviewedBy).filter((id): id is NonNullable<typeof id> => Boolean(id))),
+      );
+
+      const [playerDocs, staffDocs, reviewerDocs] = await Promise.all([
+        Promise.all(playerIds.map((id) => ctx.db.get(id))),
+        Promise.all(
+          reviewerClerkIds.map((clerkId) =>
+            ctx.db
+              .query("staffAccounts")
+              .withIndex("by_clerkId", (q) => q.eq("clerkId", clerkId))
+              .first(),
+          ),
+        ),
+        Promise.all(reviewerPlayerIds.map((id) => ctx.db.get(id))),
+      ]);
+
+      const playerMap = new Map(playerIds.map((id, i) => [id, playerDocs[i]]));
+      const staffMap = new Map(reviewerClerkIds.map((id, i) => [id, staffDocs[i]]));
+      const reviewerMap = new Map(reviewerPlayerIds.map((id, i) => [id, reviewerDocs[i]]));
+
+      return await Promise.all(
+        rows.map(async (d) => {
+          const player = playerMap.get(d.userId);
+          const screenshotUrl = d.screenshotId
+            ? await ctx.storage.getUrl(d.screenshotId)
+            : null;
+          const staffName = d.reviewedByClerkId
+            ? staffMap.get(d.reviewedByClerkId)?.displayName
+            : undefined;
+          const reviewerName =
+            staffName ?? (d.reviewedBy ? reviewerMap.get(d.reviewedBy)?.username : undefined);
+
+          return {
+            ...d,
+            username: player?.username ?? "Unknown",
+            userEmail: player?.email,
+            userClerkId: player?.clerkId,
+            screenshotUrl,
+            reviewerName,
+          };
+        }),
+      );
+    };
+
+    if (!hasSearch && (status === "all" || status === "pending_review" || status === "rejected")) {
+      const [pageResult, totalRows] =
+        status === "all"
+          ? await Promise.all([
+              ctx.db
+                .query("deposits")
+                .withIndex("by_createdAt")
+                .order("desc")
+                .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+              ctx.db.query("deposits").withIndex("by_createdAt").take(MAX_COUNT_SCAN),
+            ])
+          : await Promise.all([
+              ctx.db
+                .query("deposits")
+                .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
+                .order("desc")
+                .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+              ctx.db
+                .query("deposits")
+                .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
+                .take(MAX_COUNT_SCAN),
+            ]);
+
+      pageDocs = pageResult.page;
+      totalCount = totalRows.length;
+      isDone = pageResult.isDone;
+      continueCursor = isDone ? null : pageResult.continueCursor;
+      return buildCursorPage({
+        items: await enrichAdminDeposits(pageDocs),
+        page: args.page,
+        pageSize,
+        totalCount,
+        continueCursor,
+        isDone,
+      });
+    }
+
+    let raw: Doc<"deposits">[] = [];
+    if (status === "pending") {
+      const [a, b] = await Promise.all([
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending"))
+          .order("desc")
+          .take(MAX_COUNT_SCAN),
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending_review"))
+          .order("desc")
+          .take(MAX_COUNT_SCAN),
+      ]);
+      raw = [...a, ...b].sort((x, y) => y.createdAt - x.createdAt);
+    } else if (status === "approved" || status === "credited") {
+      const [a, b] = await Promise.all([
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "approved"))
+          .order("desc")
+          .take(MAX_COUNT_SCAN),
+        ctx.db
+          .query("deposits")
+          .withIndex("by_status_and_createdAt", (q) => q.eq("status", "credited"))
+          .order("desc")
+          .take(MAX_COUNT_SCAN),
+      ]);
+      raw = [...a, ...b].sort((x, y) => y.createdAt - x.createdAt);
+    } else if (status === "all") {
+      raw = await ctx.db.query("deposits").withIndex("by_createdAt").order("desc").take(MAX_COUNT_SCAN);
+    } else {
+      raw = await ctx.db
+        .query("deposits")
+        .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
+        .order("desc")
+        .take(MAX_COUNT_SCAN);
+    }
+
+    if (hasSearch) {
+      const enrichedAll = await enrichAdminDeposits(raw);
+      const q = args.search!.toLowerCase().trim();
+      const matched = enrichedAll.filter(
+        (d) =>
+          d.username.toLowerCase().includes(q) ||
+          d.code.toLowerCase().includes(q) ||
+          (d.transactionReference && d.transactionReference.toLowerCase().includes(q)) ||
+          (d.senderInfo && d.senderInfo.toLowerCase().includes(q)),
+      );
+      return buildOffsetPage(matched, args.page, pageSize);
+    }
+
+    const sliced = buildOffsetPage(raw, args.page, pageSize);
+    return {
+      ...sliced,
+      items: await enrichAdminDeposits(sliced.items),
+    };
   },
 });

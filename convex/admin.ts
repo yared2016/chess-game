@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { requireAdmin } from "./lib/auth";
+import { buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 export const isAdmin = query({
   args: {},
@@ -254,9 +255,12 @@ export const getPlatformKpis = query({
     const allPlayers = await ctx.db.query("players").collect();
     const totalPlayers = allPlayers.length;
 
-    // 2. Online now (lastSeen < 60_000)
-    const userPresences = await ctx.db.query("userPresence").collect();
-    const onlineNow = userPresences.filter((p) => now - p.lastSeen < 60_000).length;
+    // 2. Online now (lastSeen < 60_000) & previous minute (60s..120s ago) via index
+    const recentPresences = await ctx.db
+      .query("userPresence")
+      .withIndex("by_lastSeen", (q) => q.gte("lastSeen", now - 120_000))
+      .collect();
+    const onlineNow = recentPresences.filter((p) => now - p.lastSeen < 60_000).length;
 
     // 3. Active games & games today
     const allGames = await ctx.db.query("games").collect();
@@ -380,12 +384,12 @@ export const getPlatformKpis = query({
       if (fw.providerFeeSantims) totalProviderFees += fw.providerFeeSantims / 100;
     }
 
-    // 9. Failed Chapa payments
-    const chapaPayments = await ctx.db.query("chapaPayments").collect();
-    let failedChapaCount = 0;
-    for (const cp of chapaPayments) {
-      if (cp.status === "failed") failedChapaCount++;
-    }
+    // 9. Failed Chapa payments via index
+    const failedChapaPayments = await ctx.db
+      .query("chapaPayments")
+      .withIndex("by_status", (q) => q.eq("status", "failed"))
+      .collect();
+    const failedChapaCount = failedChapaPayments.length;
 
     // 10. Pending fair play reports
     const fairPlayReports = await ctx.db
@@ -419,7 +423,7 @@ export const getPlatformKpis = query({
     const playersBeforeToday = allPlayers.filter((p) => p.createdAt < startOfToday).length;
     const trendTotalPlayers = formatTrend(totalPlayers, playersBeforeToday);
 
-    const onlinePrevious = userPresences.filter(
+    const onlinePrevious = recentPresences.filter(
       (p) => now - p.lastSeen >= 60_000 && now - p.lastSeen < 120_000
     ).length;
     const trendOnlineNow = formatTrend(onlineNow, onlinePrevious);
@@ -728,72 +732,124 @@ export const getUnifiedTransactions = query({
     // Optimization: If no search query, slice before Promise.all to avoid querying all documents
     const candidateRows = args.search ? filteredRows : filteredRows.slice(0, limit);
 
-    // Enrich with player and provider info
-    const enriched = await Promise.all(
-      candidateRows.map(async (row) => {
-        const player = await ctx.db.get(row.userId);
+    // Batch-resolve unique players and provider references to avoid N+1 reads
+    const uniquePlayerIds = Array.from(new Set(candidateRows.map((r) => r.userId)));
+    const uniqueDepositRefs = Array.from(
+      new Set(
+        candidateRows
+          .filter((r) => r.referenceType === "deposit" && r.referenceId)
+          .map((r) => r.referenceId),
+      ),
+    );
+    const uniqueWithdrawalRefs = Array.from(
+      new Set(
+        candidateRows
+          .filter((r) => r.referenceType === "withdrawal" && r.referenceId)
+          .map((r) => r.referenceId),
+      ),
+    );
 
-        let providerTxId: string | undefined;
-        let internalTxRef: string | undefined = row.referenceId;
-        let feeEtb = 0;
-        let status = "completed";
-
-        if (row.referenceType === "deposit") {
+    const [playerDocs, depositDetails, withdrawalDetails] = await Promise.all([
+      Promise.all(uniquePlayerIds.map((id) => ctx.db.get(id))),
+      Promise.all(
+        uniqueDepositRefs.map(async (ref) => {
           const finDep = await ctx.db
             .query("financialDeposits")
-            .withIndex("by_internalTxRef", (q) => q.eq("internalTxRef", row.referenceId))
+            .withIndex("by_internalTxRef", (q) => q.eq("internalTxRef", ref))
             .first();
           if (finDep) {
-            providerTxId = finDep.providerTxId;
-            feeEtb = finDep.providerFeeSantims / 100;
-            status = finDep.status;
-          } else {
-            const chapaPay = await ctx.db
-              .query("chapaPayments")
-              .withIndex("by_txRef", (q) => q.eq("txRef", row.referenceId))
-              .first();
-            if (chapaPay) {
-              providerTxId = chapaPay.chapaRef;
-              status = chapaPay.status;
-            }
+            return {
+              ref,
+              providerTxId: finDep.providerTxId,
+              feeEtb: finDep.providerFeeSantims / 100,
+              status: finDep.status,
+            };
           }
-        } else if (row.referenceType === "withdrawal") {
+          const chapaPay = await ctx.db
+            .query("chapaPayments")
+            .withIndex("by_txRef", (q) => q.eq("txRef", ref))
+            .first();
+          if (chapaPay) {
+            return {
+              ref,
+              providerTxId: chapaPay.chapaRef,
+              feeEtb: 0,
+              status: chapaPay.status,
+            };
+          }
+          return { ref, providerTxId: undefined, feeEtb: 0, status: "completed" };
+        }),
+      ),
+      Promise.all(
+        uniqueWithdrawalRefs.map(async (ref) => {
           const finWdr = await ctx.db
             .query("financialWithdrawals")
-            .withIndex("by_internalTransferRef", (q) => q.eq("internalTransferRef", row.referenceId))
+            .withIndex("by_internalTransferRef", (q) => q.eq("internalTransferRef", ref))
             .first();
           if (finWdr) {
-            providerTxId = finWdr.providerTransferId;
-            feeEtb = finWdr.providerFeeSantims / 100;
-            status = finWdr.status;
+            return {
+              ref,
+              providerTxId: finWdr.providerTransferId,
+              feeEtb: finWdr.providerFeeSantims / 100,
+              status: finWdr.status,
+            };
           }
+          return { ref, providerTxId: undefined, feeEtb: 0, status: "completed" };
+        }),
+      ),
+    ]);
+
+    const playerMap = new Map(uniquePlayerIds.map((id, i) => [id, playerDocs[i]]));
+    const depositRefMap = new Map(depositDetails.map((d) => [d.ref, d]));
+    const withdrawalRefMap = new Map(withdrawalDetails.map((w) => [w.ref, w]));
+
+    const enriched = candidateRows.map((row) => {
+      const player = playerMap.get(row.userId);
+      const internalTxRef: string | undefined = row.referenceId;
+      let providerTxId: string | undefined;
+      let feeEtb = 0;
+      let status = "completed";
+
+      if (row.referenceType === "deposit" && row.referenceId) {
+        const dep = depositRefMap.get(row.referenceId);
+        if (dep) {
+          providerTxId = dep.providerTxId;
+          feeEtb = dep.feeEtb;
+          status = dep.status;
         }
+      } else if (row.referenceType === "withdrawal" && row.referenceId) {
+        const wdr = withdrawalRefMap.get(row.referenceId);
+        if (wdr) {
+          providerTxId = wdr.providerTxId;
+          feeEtb = wdr.feeEtb;
+          status = wdr.status;
+        }
+      }
 
-        const mappedType = mapLedgerEntryType(row.entryType);
+      const mappedType = mapLedgerEntryType(row.entryType);
 
-        return {
-          _id: row._id,
-          createdAt: row.createdAt,
-          userId: row.userId,
-          username: player?.username ?? "Unknown",
-          userAvatarUrl: player?.avatarUrl ?? "",
-          displayName: player?.displayName ?? player?.username ?? "Unknown",
-          entryType: row.entryType,
-          type: mappedType,
-          amountEtb: row.amountSantims / 100,
-          balanceAfterEtb: row.balanceAfterSantims / 100,
-          lockedAfterEtb: row.lockedAfterSantims / 100,
-          referenceType: row.referenceType,
-          referenceId: row.referenceId,
-          internalTxRef,
-          providerTxId,
-          feeEtb,
-          status,
-          description: row.description,
-          clerkId: player?.clerkId ?? "",
-        };
-      })
-    );
+      return {
+        _id: row._id,
+        createdAt: row.createdAt,
+        userId: row.userId,
+        username: player?.username ?? "Unknown",
+        userAvatarUrl: player?.avatarUrl ?? "",
+        displayName: player?.displayName ?? player?.username ?? "Unknown",
+        entryType: row.entryType,
+        type: mappedType,
+        amountEtb: row.amountSantims / 100,
+        balanceAfterEtb: row.balanceAfterSantims / 100,
+        lockedAfterEtb: row.lockedAfterSantims / 100,
+        referenceType: row.referenceType,
+        referenceId: row.referenceId,
+        internalTxRef,
+        providerTxId,
+        feeEtb,
+        status,
+        description: row.description,
+        clerkId: player?.clerkId ?? "",
+      };
+    });
 
     // Apply search filter if present
     if (args.search) {
@@ -811,6 +867,185 @@ export const getUnifiedTransactions = query({
     }
 
     return enriched;
+  },
+});
+
+export const getUnifiedTransactionsPaginated = query({
+  args: {
+    type: v.optional(v.string()),
+    search: v.optional(v.string()),
+    datePreset: v.optional(v.string()),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+
+    const now = Date.now();
+    const startOfToday = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+    let minTimestamp = 0;
+    if (args.datePreset === "today") {
+      minTimestamp = startOfToday;
+    } else if (args.datePreset === "7d") {
+      minTimestamp = now - 7 * 86_400_000;
+    } else if (args.datePreset === "30d") {
+      minTimestamp = now - 30 * 86_400_000;
+    }
+
+    const ledger = await ctx.db
+      .query("financialLedger")
+      .withIndex("by_createdAt", (q) =>
+        minTimestamp > 0 ? q.gte("createdAt", minTimestamp) : q,
+      )
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
+
+    const completedWithdrawalRefs = new Set<string>();
+    for (const row of ledger) {
+      if (row.entryType === "withdrawal_complete") {
+        completedWithdrawalRefs.add(row.referenceId);
+      }
+    }
+
+    const filteredRows = ledger.filter((row) => {
+      if (row.entryType === "withdrawal_reserve" && completedWithdrawalRefs.has(row.referenceId)) {
+        return false;
+      }
+      if (row.entryType === "deposit_fee" || row.entryType === "withdrawal_fee") {
+        return false;
+      }
+      if (args.type && args.type !== "all" && mapLedgerEntryType(row.entryType) !== args.type) {
+        return false;
+      }
+      return true;
+    });
+
+    const enrichRows = async (rows: typeof filteredRows) => {
+      const uniquePlayerIds = Array.from(new Set(rows.map((r) => r.userId)));
+      const uniqueDepositRefs = Array.from(
+        new Set(rows.filter((r) => r.referenceType === "deposit" && r.referenceId).map((r) => r.referenceId)),
+      );
+      const uniqueWithdrawalRefs = Array.from(
+        new Set(rows.filter((r) => r.referenceType === "withdrawal" && r.referenceId).map((r) => r.referenceId)),
+      );
+
+      const [playerDocs, depositDetails, withdrawalDetails] = await Promise.all([
+        Promise.all(uniquePlayerIds.map((id) => ctx.db.get(id))),
+        Promise.all(
+          uniqueDepositRefs.map(async (ref) => {
+            const finDep = await ctx.db
+              .query("financialDeposits")
+              .withIndex("by_internalTxRef", (q) => q.eq("internalTxRef", ref))
+              .first();
+            if (finDep) {
+              return {
+                ref,
+                providerTxId: finDep.providerTxId,
+                feeEtb: finDep.providerFeeSantims / 100,
+                status: finDep.status,
+              };
+            }
+            const chapaPay = await ctx.db
+              .query("chapaPayments")
+              .withIndex("by_txRef", (q) => q.eq("txRef", ref))
+              .first();
+            if (chapaPay) {
+              return { ref, providerTxId: chapaPay.chapaRef, feeEtb: 0, status: chapaPay.status };
+            }
+            return { ref, providerTxId: undefined, feeEtb: 0, status: "completed" };
+          }),
+        ),
+        Promise.all(
+          uniqueWithdrawalRefs.map(async (ref) => {
+            const finWdr = await ctx.db
+              .query("financialWithdrawals")
+              .withIndex("by_internalTransferRef", (q) => q.eq("internalTransferRef", ref))
+              .first();
+            if (finWdr) {
+              return {
+                ref,
+                providerTxId: finWdr.providerTransferId,
+                feeEtb: finWdr.providerFeeSantims / 100,
+                status: finWdr.status,
+              };
+            }
+            return { ref, providerTxId: undefined, feeEtb: 0, status: "completed" };
+          }),
+        ),
+      ]);
+
+      const playerMap = new Map(uniquePlayerIds.map((id, i) => [id, playerDocs[i]]));
+      const depositRefMap = new Map(depositDetails.map((d) => [d.ref, d]));
+      const withdrawalRefMap = new Map(withdrawalDetails.map((w) => [w.ref, w]));
+
+      return rows.map((row) => {
+        const player = playerMap.get(row.userId);
+        let providerTxId: string | undefined;
+        let feeEtb = 0;
+        let status = "completed";
+
+        if (row.referenceType === "deposit" && row.referenceId) {
+          const dep = depositRefMap.get(row.referenceId);
+          if (dep) {
+            providerTxId = dep.providerTxId;
+            feeEtb = dep.feeEtb;
+            status = dep.status;
+          }
+        } else if (row.referenceType === "withdrawal" && row.referenceId) {
+          const wdr = withdrawalRefMap.get(row.referenceId);
+          if (wdr) {
+            providerTxId = wdr.providerTxId;
+            feeEtb = wdr.feeEtb;
+            status = wdr.status;
+          }
+        }
+
+        return {
+          _id: row._id,
+          createdAt: row.createdAt,
+          userId: row.userId,
+          username: player?.username ?? "Unknown",
+          userAvatarUrl: player?.avatarUrl ?? "",
+          displayName: player?.displayName ?? player?.username ?? "Unknown",
+          entryType: row.entryType,
+          type: mapLedgerEntryType(row.entryType),
+          amountEtb: row.amountSantims / 100,
+          balanceAfterEtb: row.balanceAfterSantims / 100,
+          lockedAfterEtb: row.lockedAfterSantims / 100,
+          referenceType: row.referenceType,
+          referenceId: row.referenceId,
+          internalTxRef: row.referenceId,
+          providerTxId,
+          feeEtb,
+          status,
+          description: row.description,
+          clerkId: player?.clerkId ?? "",
+        };
+      });
+    };
+
+    const hasSearch = Boolean(args.search && args.search.trim().length > 0);
+    if (!hasSearch) {
+      const sliced = buildOffsetPage(filteredRows, args.page, pageSize);
+      return {
+        ...sliced,
+        items: await enrichRows(sliced.items),
+      };
+    }
+
+    const allEnriched = await enrichRows(filteredRows);
+    const s = args.search!.toLowerCase().trim();
+    const matched = allEnriched.filter(
+      (t) =>
+        t.username.toLowerCase().includes(s) ||
+        t.clerkId.toLowerCase().includes(s) ||
+        t.referenceId.toLowerCase().includes(s) ||
+        (t.providerTxId && t.providerTxId.toLowerCase().includes(s)) ||
+        (t.internalTxRef && t.internalTxRef.toLowerCase().includes(s)) ||
+        t.description.toLowerCase().includes(s),
+    );
+    return buildOffsetPage(matched, args.page, pageSize);
   },
 });
 
@@ -1002,29 +1237,38 @@ export const searchPlayers = query({
     let players: Array<Doc<"players">> = [];
 
     if (args.query && args.query.trim().length > 0) {
-      const q = args.query.toLowerCase().trim();
+      const trimmed = args.query.trim();
+      const q = trimmed.toLowerCase();
 
-      // Check index by_usernameLower for exact match first
-      const exactMatch = await ctx.db
-        .query("players")
-        .withIndex("by_usernameLower", (idx) => idx.eq("usernameLower", q))
-        .first();
+      const [exactUsername, exactClerk, exactEmail, candidatePlayers] = await Promise.all([
+        ctx.db
+          .query("players")
+          .withIndex("by_usernameLower", (idx) => idx.eq("usernameLower", q))
+          .first(),
+        ctx.db
+          .query("players")
+          .withIndex("by_clerkId", (idx) => idx.eq("clerkId", trimmed))
+          .first(),
+        ctx.db
+          .query("players")
+          .withIndex("by_email", (idx) => idx.eq("email", trimmed))
+          .first(),
+        ctx.db.query("players").order("desc").take(300),
+      ]);
 
-      // Scan up to 300 players so older players can be found
-      const candidatePlayers = await ctx.db.query("players").order("desc").take(300);
+      const exactMatches = [exactUsername, exactClerk, exactEmail].filter(
+        (p): p is Doc<"players"> => p !== null,
+      );
+      const seen = new Set<string>(exactMatches.map((p) => p._id));
       const matched = candidatePlayers.filter(
         (p) =>
-          p.username.toLowerCase().includes(q) ||
-          p.clerkId.toLowerCase().includes(q) ||
-          (p.email && p.email.toLowerCase().includes(q)) ||
-          (p.displayName && p.displayName.toLowerCase().includes(q))
+          !seen.has(p._id) &&
+          (p.username.toLowerCase().includes(q) ||
+            p.clerkId.toLowerCase().includes(q) ||
+            (p.email && p.email.toLowerCase().includes(q)) ||
+            (p.displayName && p.displayName.toLowerCase().includes(q))),
       );
-
-      if (exactMatch && !matched.some((p) => p._id === exactMatch._id)) {
-        players = [exactMatch, ...matched];
-      } else {
-        players = matched;
-      }
+      players = [...exactMatches, ...matched];
     } else {
       players = await ctx.db.query("players").order("desc").take(limit);
     }
@@ -1062,6 +1306,126 @@ export const searchPlayers = query({
     );
 
     return results;
+  },
+});
+
+export const searchPlayersPaginated = query({
+  args: {
+    query: v.optional(v.string()),
+    statusFilter: v.optional(
+      v.union(v.literal("all"), v.literal("active"), v.literal("frozen"), v.literal("banned")),
+    ),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const statusFilter = args.statusFilter ?? "all";
+    let players: Array<Doc<"players">> = [];
+
+    if (args.query && args.query.trim().length > 0) {
+      const trimmed = args.query.trim();
+      const q = trimmed.toLowerCase();
+
+      const [exactUsername, exactClerk, exactEmail, candidatePlayers] = await Promise.all([
+        ctx.db
+          .query("players")
+          .withIndex("by_usernameLower", (idx) => idx.eq("usernameLower", q))
+          .first(),
+        ctx.db
+          .query("players")
+          .withIndex("by_clerkId", (idx) => idx.eq("clerkId", trimmed))
+          .first(),
+        ctx.db
+          .query("players")
+          .withIndex("by_email", (idx) => idx.eq("email", trimmed))
+          .first(),
+        ctx.db.query("players").order("desc").take(MAX_COUNT_SCAN),
+      ]);
+
+      const exactMatches = [exactUsername, exactClerk, exactEmail].filter(
+        (p): p is Doc<"players"> => p !== null,
+      );
+      const seen = new Set<string>(exactMatches.map((p) => p._id));
+      const matched = candidatePlayers.filter(
+        (p) =>
+          !seen.has(p._id) &&
+          (p.username.toLowerCase().includes(q) ||
+            p.clerkId.toLowerCase().includes(q) ||
+            (p.email && p.email.toLowerCase().includes(q)) ||
+            (p.displayName && p.displayName.toLowerCase().includes(q))),
+      );
+      players = [...exactMatches, ...matched];
+    } else if (statusFilter === "banned") {
+      players = await ctx.db
+        .query("players")
+        .withIndex("by_isFairPlayBanned", (q) => q.eq("isFairPlayBanned", true))
+        .order("desc")
+        .take(MAX_COUNT_SCAN);
+    } else {
+      players = await ctx.db.query("players").order("desc").take(MAX_COUNT_SCAN);
+    }
+
+    const buildAdminPlayerRow = (p: Doc<"players">, wallet: Doc<"wallets"> | null) => ({
+      _id: p._id,
+      username: p.username,
+      displayName: p.displayName ?? p.username,
+      avatarUrl: p.avatarUrl,
+      clerkId: p.clerkId,
+      email: p.email ?? "",
+      rating: p.rating,
+      wins: p.wins,
+      losses: p.losses,
+      draws: p.draws,
+      isFairPlayBanned: p.isFairPlayBanned ?? false,
+      createdAt: p.createdAt,
+      wallet: {
+        availableBalance:
+          wallet?.availableBalance ?? (wallet?.availableSantims ? wallet.availableSantims / 100 : 0),
+        lockedBalance:
+          wallet?.lockedBalance ?? (wallet?.lockedSantims ? wallet.lockedSantims / 100 : 0),
+        status: wallet?.status ?? "active",
+        depositsRestricted: wallet?.depositsRestricted ?? false,
+        stakingRestricted: wallet?.stakingRestricted ?? false,
+        withdrawalsRestricted: wallet?.withdrawalsRestricted ?? false,
+      },
+    });
+
+    if (statusFilter === "frozen" || statusFilter === "active" || (args.query && statusFilter === "banned")) {
+      const walletsAll = await Promise.all(
+        players.map((p) =>
+          ctx.db
+            .query("wallets")
+            .withIndex("by_userId", (q) => q.eq("userId", p._id))
+            .unique(),
+        ),
+      );
+      const rows = players
+        .map((p, i) => buildAdminPlayerRow(p, walletsAll[i]))
+        .filter((row) => {
+          if (statusFilter === "banned") return Boolean(row.isFairPlayBanned);
+          if (statusFilter === "frozen") return row.wallet.status === "frozen";
+          if (statusFilter === "active") return !row.isFairPlayBanned && row.wallet.status === "active";
+          return true;
+        });
+      return buildOffsetPage(rows, args.page, pageSize);
+    }
+
+    const sliced = buildOffsetPage(players, args.page, pageSize);
+    const wallets = await Promise.all(
+      sliced.items.map((p) =>
+        ctx.db
+          .query("wallets")
+          .withIndex("by_userId", (q) => q.eq("userId", p._id))
+          .unique(),
+      ),
+    );
+
+    return {
+      ...sliced,
+      items: sliced.items.map((p, i) => buildAdminPlayerRow(p, wallets[i])),
+    };
   },
 });
 

@@ -26,11 +26,12 @@ export async function checkWithdrawalEligibility(
   ctx: AnyCtx,
   playerId: Id<"players">
 ): Promise<WithdrawalEligibilityResult> {
-  // 1. Check if player has any prior completed/settled withdrawal
+  // 1. Check if player has any prior completed/settled withdrawal via compound index
   const settledV4Withdrawal = await ctx.db
     .query("withdrawalRequests")
-    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
-    .filter((q) => q.eq(q.field("status"), "settled"))
+    .withIndex("by_playerId_and_status", (q) =>
+      q.eq("playerId", playerId).eq("status", "settled"),
+    )
     .first();
 
   if (settledV4Withdrawal) {
@@ -65,34 +66,38 @@ export async function checkWithdrawalEligibility(
   const legitimateStatuses = new Set(["checkmate", "stalemate", "draw", "resigned"]);
   const completedGameIds = new Set<string>();
 
-  // Fetch games where player was White
+  // Fetch games where player was White (bounded & short-circuit at >= 3 legitimate matches)
   for (const status of legitimateStatuses) {
+    if (completedGameIds.size >= 3) break;
     const whiteGames = await ctx.db
       .query("games")
       .withIndex("by_whiteId_and_status", (q) =>
         q.eq("whiteId", playerId).eq("status", status as any)
       )
-      .collect();
+      .take(25);
 
     for (const g of whiteGames) {
       if (g.whiteId && g.blackId && Array.isArray(g.moves) && g.moves.length >= 2) {
         completedGameIds.add(g._id);
+        if (completedGameIds.size >= 3) break;
       }
     }
   }
 
   // Fetch games where player was Black
   for (const status of legitimateStatuses) {
+    if (completedGameIds.size >= 3) break;
     const blackGames = await ctx.db
       .query("games")
       .withIndex("by_blackId_and_status", (q) =>
         q.eq("blackId", playerId).eq("status", status as any)
       )
-      .collect();
+      .take(25);
 
     for (const g of blackGames) {
       if (g.whiteId && g.blackId && Array.isArray(g.moves) && g.moves.length >= 2) {
         completedGameIds.add(g._id);
+        if (completedGameIds.size >= 3) break;
       }
     }
   }

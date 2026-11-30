@@ -44,6 +44,7 @@ import type * as lib_constants from "../lib/constants.js";
 import type * as lib_elo from "../lib/elo.js";
 import type * as lib_games from "../lib/games.js";
 import type * as lib_money from "../lib/money.js";
+import type * as lib_pagination from "../lib/pagination.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
 import type * as lib_returns from "../lib/returns.js";
 import type * as lib_timeControl from "../lib/timeControl.js";
@@ -111,6 +112,7 @@ declare const fullApi: ApiFromModules<{
   "lib/elo": typeof lib_elo;
   "lib/games": typeof lib_games;
   "lib/money": typeof lib_money;
+  "lib/pagination": typeof lib_pagination;
   "lib/rateLimit": typeof lib_rateLimit;
   "lib/returns": typeof lib_returns;
   "lib/timeControl": typeof lib_timeControl;

@@ -2,6 +2,7 @@
 import { v } from "convex/values";
 import { query } from "../_generated/server";
 import { optionalPlayer, requirePlayer } from "../lib/auth";
+import { buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "../lib/pagination";
 
 /**
  * Returns user's current wallet balance and authoritative lifetime statistics.
@@ -470,5 +471,213 @@ export const getTransactions = query({
     }
 
     return filtered.slice(0, limit);
+  },
+});
+
+/**
+ * Server-paginated transaction history (<= 10 per page) using indexed user ledger.
+ */
+export const getTransactionsPaginated = query({
+  args: {
+    type: v.optional(v.string()),
+    status: v.optional(v.string()),
+    startTimestamp: v.optional(v.number()),
+    endTimestamp: v.optional(v.number()),
+    search: v.optional(v.string()),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildOffsetPage([], 1, pageSize);
+    }
+
+    let entries = await ctx.db
+      .query("financialLedger")
+      .withIndex("by_userId_and_createdAt", (q) => {
+        const base = q.eq("userId", player._id);
+        if (args.startTimestamp !== undefined && args.endTimestamp !== undefined) {
+          return base.gte("createdAt", args.startTimestamp).lte("createdAt", args.endTimestamp);
+        }
+        if (args.startTimestamp !== undefined) {
+          return base.gte("createdAt", args.startTimestamp);
+        }
+        if (args.endTimestamp !== undefined) {
+          return base.lte("createdAt", args.endTimestamp);
+        }
+        return base;
+      })
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
+
+    const feesByRef = new Map<string, number>();
+    const finalizedWithdrawalRefs = new Set<string>();
+    const finalizedGameRefs = new Set<string>();
+
+    for (const e of entries) {
+      if ((e.entryType === "withdrawal_fee" || e.entryType === "deposit_fee") && e.referenceId) {
+        feesByRef.set(e.referenceId, (feesByRef.get(e.referenceId) ?? 0) + e.amountSantims);
+      }
+      if (
+        (e.entryType === "withdrawal_complete" || e.entryType === "withdrawal_reversal") &&
+        e.referenceId
+      ) {
+        finalizedWithdrawalRefs.add(e.referenceId);
+      }
+      if (
+        (e.entryType === "match_loss" ||
+          e.entryType === "match_payout" ||
+          e.entryType === "match_unlock") &&
+        e.referenceId
+      ) {
+        finalizedGameRefs.add(e.referenceId);
+      }
+    }
+
+    entries = entries.filter((e) => {
+      if (e.entryType === "withdrawal_reserve" && e.referenceId && finalizedWithdrawalRefs.has(e.referenceId)) {
+        return false;
+      }
+      if (e.entryType === "match_lock" && e.referenceId && finalizedGameRefs.has(e.referenceId)) {
+        return false;
+      }
+      return true;
+    });
+
+    if (args.type && args.type !== "all") {
+      entries = entries.filter((e) => {
+        if (args.type === "deposits") return e.entryType === "deposit_credit";
+        if (args.type === "withdrawals")
+          return (
+            e.entryType === "withdrawal_reserve" ||
+            e.entryType === "withdrawal_complete" ||
+            e.entryType === "withdrawal_reversal"
+          );
+        if (args.type === "match_entries") return e.entryType === "match_lock" || e.entryType === "match_loss";
+        if (args.type === "match_winnings") return e.entryType === "match_payout" || e.entryType === "match_unlock";
+        if (args.type === "fees") return e.entryType === "deposit_fee" || e.entryType === "withdrawal_fee";
+        if (args.type === "adjustments") return e.entryType === "admin_adjustment";
+        return true;
+      });
+    } else {
+      entries = entries.filter((e) => e.entryType !== "withdrawal_fee" && e.entryType !== "deposit_fee");
+    }
+
+    const mapped = entries.map((e) => {
+      let displayType = "Adjustment";
+      let isCredit = false;
+      let method = "System";
+      let status: "Completed" | "Locked" | "Processing" | "Failed" | "Reversed" = "Completed";
+      let feeEtb = 0;
+      const refId = e.referenceId;
+      const feeSantims = refId ? (feesByRef.get(refId) ?? 0) : 0;
+      let amountEtb = e.amountSantims / 100;
+      let netEtb = isCredit ? amountEtb : -amountEtb;
+
+      switch (e.entryType) {
+        case "deposit_credit":
+          displayType = "Deposit";
+          isCredit = true;
+          method = "Chapa";
+          status = "Completed";
+          feeEtb = feeSantims / 100;
+          netEtb = amountEtb;
+          break;
+        case "deposit_fee":
+          displayType = "Deposit Fee";
+          isCredit = false;
+          method = "Chapa";
+          status = "Completed";
+          break;
+        case "withdrawal_reserve":
+          displayType = "Withdrawal";
+          isCredit = false;
+          method = "Bank / Telebirr";
+          status = "Processing";
+          feeEtb = feeSantims / 100;
+          amountEtb = feeSantims > 0 ? (e.amountSantims - feeSantims) / 100 : amountEtb;
+          netEtb = -(e.amountSantims / 100);
+          break;
+        case "withdrawal_complete":
+          displayType = "Withdrawal";
+          isCredit = false;
+          method = "Bank / Telebirr";
+          status = "Completed";
+          feeEtb = feeSantims / 100;
+          netEtb = -(amountEtb + feeEtb);
+          break;
+        case "withdrawal_reversal":
+          displayType = "Withdrawal Refund";
+          isCredit = true;
+          method = "Bank / Telebirr";
+          status = "Reversed";
+          netEtb = amountEtb;
+          break;
+        case "withdrawal_fee":
+          displayType = "Withdrawal Fee";
+          isCredit = false;
+          method = "Chapa";
+          status = "Completed";
+          break;
+        case "match_lock":
+          displayType = "Match Entry";
+          isCredit = false;
+          method = "Match";
+          status = "Locked";
+          break;
+        case "match_loss":
+          displayType = "Match Entry";
+          isCredit = false;
+          method = "Match";
+          status = "Completed";
+          break;
+        case "match_payout":
+          displayType = "Match Winnings";
+          isCredit = true;
+          method = "Game Win";
+          status = "Completed";
+          break;
+        case "match_unlock":
+          displayType = "Match Draw Refund";
+          isCredit = true;
+          method = "Game Draw";
+          status = "Completed";
+          break;
+      }
+
+      return {
+        id: String(e._id),
+        timestamp: e.createdAt,
+        type: displayType,
+        entryType: e.entryType,
+        isCredit,
+        amountEtb,
+        feeEtb,
+        netEtb,
+        status,
+        method,
+        reference: e.referenceId || String(e._id).slice(-8),
+        description: e.description,
+      };
+    });
+
+    let filtered = mapped;
+    if (args.status && args.status !== "all") {
+      filtered = filtered.filter((t) => t.status.toLowerCase() === args.status!.toLowerCase());
+    }
+    if (args.search && args.search.trim()) {
+      const qLower = args.search.toLowerCase().trim();
+      filtered = filtered.filter(
+        (t) =>
+          t.reference.toLowerCase().includes(qLower) ||
+          t.description.toLowerCase().includes(qLower) ||
+          t.type.toLowerCase().includes(qLower) ||
+          t.method.toLowerCase().includes(qLower),
+      );
+    }
+
+    return buildOffsetPage(filtered, args.page, pageSize);
   },
 });

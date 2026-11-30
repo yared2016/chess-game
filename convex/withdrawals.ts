@@ -7,6 +7,7 @@ import { vPayoutMethod, vWithdrawalStatus } from "./lib/validators";
 import { createNotification } from "./notifications";
 import { postLedgerEntry } from "./ledger";
 import { checkWithdrawalEligibility } from "./financial/eligibility";
+import { buildCursorPage, buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 export const request = mutation({
   args: {
@@ -315,20 +316,22 @@ export const pendingWithdrawals = query({
     await requireAdmin(ctx);
     const withdrawals = await ctx.db
       .query("withdrawals")
-      .withIndex("by_status", (q) => q.eq("status", "pending"))
+      .withIndex("by_status_and_createdAt", (q) => q.eq("status", "pending"))
       .order("asc")
-      .collect();
+      .take(100);
 
-    const results = [];
-    for (const w of withdrawals) {
-      const player = await ctx.db.get(w.userId);
-      results.push({
+    const playerIds = Array.from(new Set(withdrawals.map((w) => w.userId)));
+    const playerDocs = await Promise.all(playerIds.map((id) => ctx.db.get(id)));
+    const playerMap = new Map(playerIds.map((id, i) => [id, playerDocs[i]]));
+
+    return withdrawals.map((w) => {
+      const player = playerMap.get(w.userId);
+      return {
         ...w,
         username: player?.username ?? "Unknown",
         userEmail: player?.email,
-      });
-    }
-    return results;
+      };
+    });
   },
 });
 
@@ -347,28 +350,163 @@ export const listAdminWithdrawals = query({
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     const limit = args.limit ?? 100;
-    const all = await ctx.db.query("withdrawals").order("desc").take(limit);
 
-    let filtered = all;
-    if (args.status && args.status !== "all") {
-      filtered = all.filter((w) => w.status === args.status);
+    const filtered =
+      args.status && args.status !== "all"
+        ? await ctx.db
+            .query("withdrawals")
+            .withIndex("by_status_and_createdAt", (q) =>
+              q.eq("status", args.status as "pending" | "completed" | "rejected"),
+            )
+            .order("desc")
+            .take(limit)
+        : await ctx.db
+            .query("withdrawals")
+            .withIndex("by_createdAt")
+            .order("desc")
+            .take(limit);
+
+    const playerIds = Array.from(new Set(filtered.map((w) => w.userId)));
+    const reviewerClerkIds = Array.from(
+      new Set(filtered.map((w) => w.reviewedByClerkId).filter((id): id is string => Boolean(id))),
+    );
+    const reviewerPlayerIds = Array.from(
+      new Set(filtered.map((w) => w.reviewedBy).filter((id): id is NonNullable<typeof id> => Boolean(id))),
+    );
+
+    const [playerDocs, staffDocs, reviewerDocs] = await Promise.all([
+      Promise.all(playerIds.map((id) => ctx.db.get(id))),
+      Promise.all(
+        reviewerClerkIds.map((clerkId) =>
+          ctx.db
+            .query("staffAccounts")
+            .withIndex("by_clerkId", (q) => q.eq("clerkId", clerkId))
+            .first(),
+        ),
+      ),
+      Promise.all(reviewerPlayerIds.map((id) => ctx.db.get(id))),
+    ]);
+
+    const playerMap = new Map(playerIds.map((id, i) => [id, playerDocs[i]]));
+    const staffMap = new Map(reviewerClerkIds.map((id, i) => [id, staffDocs[i]]));
+    const reviewerMap = new Map(reviewerPlayerIds.map((id, i) => [id, reviewerDocs[i]]));
+
+    return filtered.map((w) => {
+      const player = playerMap.get(w.userId);
+      const staffName = w.reviewedByClerkId
+        ? staffMap.get(w.reviewedByClerkId)?.displayName
+        : undefined;
+      const reviewerName =
+        staffName ?? (w.reviewedBy ? reviewerMap.get(w.reviewedBy)?.username : undefined);
+
+      return {
+        ...w,
+        username: player?.username ?? "Unknown",
+        userEmail: player?.email,
+        userClerkId: player?.clerkId,
+        reviewerName,
+      };
+    });
+  },
+});
+
+export const myWithdrawalsPaginated = query({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) {
+      return buildCursorPage({
+        items: [],
+        page: 1,
+        pageSize,
+        totalCount: 0,
+        continueCursor: null,
+        isDone: true,
+      });
     }
 
-    return await Promise.all(
-      filtered.map(async (w) => {
-        const player = await ctx.db.get(w.userId);
-        let reviewerName: string | undefined;
-        if (w.reviewedByClerkId) {
-          const staff = await ctx.db
-            .query("staffAccounts")
-            .withIndex("by_clerkId", (q) => q.eq("clerkId", w.reviewedByClerkId!))
-            .first();
-          reviewerName = staff?.displayName;
-        }
-        if (!reviewerName && w.reviewedBy) {
-          const reviewer = await ctx.db.get(w.reviewedBy);
-          reviewerName = reviewer?.username;
-        }
+    const [pageResult, totalRows] = await Promise.all([
+      ctx.db
+        .query("withdrawals")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .order("desc")
+        .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+      ctx.db
+        .query("withdrawals")
+        .withIndex("by_userId_and_createdAt", (q) => q.eq("userId", player._id))
+        .take(MAX_COUNT_SCAN),
+    ]);
+
+    return buildCursorPage({
+      items: pageResult.page,
+      page: args.page,
+      pageSize,
+      totalCount: totalRows.length,
+      continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+      isDone: pageResult.isDone,
+    });
+  },
+});
+
+export const listAdminWithdrawalsPaginated = query({
+  args: {
+    status: v.optional(
+      v.union(
+        v.literal("all"),
+        v.literal("pending"),
+        v.literal("completed"),
+        v.literal("rejected"),
+      ),
+    ),
+    search: v.optional(v.string()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const pageSize = clampPageSize(args.pageSize);
+    const status = args.status ?? "all";
+    const hasSearch = Boolean(args.search && args.search.trim().length > 0);
+
+    const enrichAdminWithdrawals = async (rows: Array<Awaited<ReturnType<typeof ctx.db.get<"withdrawals">>> & {}>) => {
+      const playerIds = Array.from(new Set(rows.map((w) => w.userId)));
+      const reviewerClerkIds = Array.from(
+        new Set(rows.map((w) => w.reviewedByClerkId).filter((id): id is string => Boolean(id))),
+      );
+      const reviewerPlayerIds = Array.from(
+        new Set(rows.map((w) => w.reviewedBy).filter((id): id is NonNullable<typeof id> => Boolean(id))),
+      );
+
+      const [playerDocs, staffDocs, reviewerDocs] = await Promise.all([
+        Promise.all(playerIds.map((id) => ctx.db.get(id))),
+        Promise.all(
+          reviewerClerkIds.map((clerkId) =>
+            ctx.db
+              .query("staffAccounts")
+              .withIndex("by_clerkId", (q) => q.eq("clerkId", clerkId))
+              .first(),
+          ),
+        ),
+        Promise.all(reviewerPlayerIds.map((id) => ctx.db.get(id))),
+      ]);
+
+      const playerMap = new Map(playerIds.map((id, i) => [id, playerDocs[i]]));
+      const staffMap = new Map(reviewerClerkIds.map((id, i) => [id, staffDocs[i]]));
+      const reviewerMap = new Map(reviewerPlayerIds.map((id, i) => [id, reviewerDocs[i]]));
+
+      return rows.map((w) => {
+        const player = playerMap.get(w.userId);
+        const staffName = w.reviewedByClerkId
+          ? staffMap.get(w.reviewedByClerkId)?.displayName
+          : undefined;
+        const reviewerName =
+          staffName ?? (w.reviewedBy ? reviewerMap.get(w.reviewedBy)?.username : undefined);
 
         return {
           ...w,
@@ -377,7 +515,59 @@ export const listAdminWithdrawals = query({
           userClerkId: player?.clerkId,
           reviewerName,
         };
-      }),
+      });
+    };
+
+    if (!hasSearch) {
+      const [pageResult, totalRows] =
+        status === "all"
+          ? await Promise.all([
+              ctx.db
+                .query("withdrawals")
+                .withIndex("by_createdAt")
+                .order("desc")
+                .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+              ctx.db.query("withdrawals").withIndex("by_createdAt").take(MAX_COUNT_SCAN),
+            ])
+          : await Promise.all([
+              ctx.db
+                .query("withdrawals")
+                .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
+                .order("desc")
+                .paginate({ cursor: args.cursor ?? null, numItems: pageSize }),
+              ctx.db
+                .query("withdrawals")
+                .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
+                .take(MAX_COUNT_SCAN),
+            ]);
+
+      return buildCursorPage({
+        items: await enrichAdminWithdrawals(pageResult.page),
+        page: args.page,
+        pageSize,
+        totalCount: totalRows.length,
+        continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
+        isDone: pageResult.isDone,
+      });
+    }
+
+    const raw =
+      status === "all"
+        ? await ctx.db.query("withdrawals").withIndex("by_createdAt").order("desc").take(MAX_COUNT_SCAN)
+        : await ctx.db
+            .query("withdrawals")
+            .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
+            .order("desc")
+            .take(MAX_COUNT_SCAN);
+
+    const enrichedAll = await enrichAdminWithdrawals(raw);
+    const q = args.search!.toLowerCase().trim();
+    const matched = enrichedAll.filter(
+      (w) =>
+        w.username.toLowerCase().includes(q) ||
+        w.payoutAccount.toLowerCase().includes(q) ||
+        (w.transferReference && w.transferReference.toLowerCase().includes(q)),
     );
+    return buildOffsetPage(matched, args.page, pageSize);
   },
 });

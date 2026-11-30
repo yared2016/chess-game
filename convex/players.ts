@@ -560,15 +560,17 @@ export const setupOwnerAccount = mutation({
   args: {},
   returns: v.string(),
   handler: async (ctx) => {
-    const targets = await ctx.db
-      .query("players")
-      .filter((q) =>
-        q.or(
-          q.eq(q.field("email"), "yaredusk@gmail.com"),
-          q.eq(q.field("email"), "yaredusk0@gmail.com")
-        )
-      )
-      .collect();
+    const ownerEmailGroups = await Promise.all([
+      ctx.db
+        .query("players")
+        .withIndex("by_email", (q) => q.eq("email", "yaredusk@gmail.com"))
+        .collect(),
+      ctx.db
+        .query("players")
+        .withIndex("by_email", (q) => q.eq("email", "yaredusk0@gmail.com"))
+        .collect(),
+    ]);
+    const targets = ownerEmailGroups.flat();
     const now = Date.now();
     for (const player of targets) {
       await ctx.db.patch(player._id, {

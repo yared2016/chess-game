@@ -7,6 +7,7 @@ import { mutation, query } from "./_generated/server";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 import { createNotification } from "./notifications";
 import { postLedgerEntry } from "./ledger";
+import { buildOffsetPage, clampPageSize } from "./lib/pagination";
 
 // ---------------------------------------------------------------- send request
 export const sendRequest = mutation({
@@ -326,6 +327,72 @@ export const myFriends = query({
     }
 
     return friends.sort((a, b) => b.since - a.since);
+  },
+});
+
+export const myFriendsPaginated = query({
+  args: {
+    search: v.optional(v.string()),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const pageSize = clampPageSize(args.pageSize);
+    const player = await optionalPlayer(ctx);
+    if (!player) return buildOffsetPage([], 1, pageSize);
+
+    const [asRequester, asRecipient, myBlocks] = await Promise.all([
+      ctx.db
+        .query("friendships")
+        .withIndex("by_requesterId_and_status", (q) =>
+          q.eq("requesterId", player._id).eq("status", "accepted"),
+        )
+        .collect(),
+      ctx.db
+        .query("friendships")
+        .withIndex("by_recipientId_and_status", (q) =>
+          q.eq("recipientId", player._id).eq("status", "accepted"),
+        )
+        .collect(),
+      ctx.db
+        .query("blocks")
+        .withIndex("by_blockerId", (q) => q.eq("blockerId", player._id))
+        .collect(),
+    ]);
+
+    const blockedSet = new Set(myBlocks.map((b) => b.blockedId));
+    const filteredFriendships = [...asRequester, ...asRecipient]
+      .filter((f) => {
+        const friendId = f.requesterId === player._id ? f.recipientId : f.requesterId;
+        return !blockedSet.has(friendId);
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+
+    const friendDocs = await Promise.all(
+      filteredFriendships.map((f) =>
+        ctx.db.get(f.requesterId === player._id ? f.recipientId : f.requesterId),
+      ),
+    );
+
+    const searchLower = args.search?.trim().toLowerCase() ?? "";
+    const friends = [];
+    for (let i = 0; i < filteredFriendships.length; i++) {
+      const f = filteredFriendships[i];
+      const friend = friendDocs[i];
+      if (!friend) continue;
+      if (searchLower && !friend.username.toLowerCase().includes(searchLower)) continue;
+      friends.push({
+        friendshipId: f._id,
+        _id: friend._id,
+        username: friend.username,
+        avatarUrl: friend.avatarUrl,
+        rating: friend.rating,
+        ratingHuman: friend.ratingHuman,
+        since: f.updatedAt,
+      });
+    }
+
+    return buildOffsetPage(friends, args.page, pageSize);
   },
 });
 
