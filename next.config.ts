@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
     root: __dirname,
   },
   reactCompiler: true,
+  experimental: {
+    optimizePackageImports: ["lucide-react", "@base-ui/react"],
+  },
   images: {
     // Clerk avatars (FR-2)
     remotePatterns: [new URL("https://img.clerk.com/**")],

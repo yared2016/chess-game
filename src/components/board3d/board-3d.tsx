@@ -8,6 +8,7 @@
 // scenery (idle orbit, no controls, paused off screen, capped dpr).
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Canvas } from "@react-three/fiber";
 import { useEnvironment, useTexture, type CameraControlsImpl } from "@react-three/drei";
 import { ACESFilmicToneMapping, type Mesh } from "three";
@@ -27,7 +28,12 @@ import { CameraOverlay } from "./camera-overlay";
 import { boardFrameKey } from "./frame-key";
 import { FirstFrame, FrameRateSampler, FrameloopGate } from "./frame-signals";
 import { AutoTierProbe, QualityWatchdog } from "./quality";
-import { PostFx } from "./post-fx";
+import type { PostFxProps } from "./post-fx";
+
+const PostFx = dynamic<PostFxProps>(
+  () => import("./post-fx").then((mod) => mod.PostFx),
+  { ssr: false },
+);
 import { Scene } from "./scene";
 import { clampDpr, resolveShowcase, type Board3DShowcase, type ResolvedShowcase } from "./showcase";
 import { preloadChessPieces } from "./use-chess-pieces";
@@ -425,11 +431,13 @@ export default function Board3D(props: Board3DProps) {
             <FirstFrame onFirstFrame={handleFirstFrame} />
           </Suspense>
 
-          <PostFx
-            quality={quality}
-            selected={selectedMesh}
-            outlineColor={room.highlight.select}
-          />
+          {quality.post.composer ? (
+            <PostFx
+              quality={quality}
+              selected={selectedMesh}
+              outlineColor={room.highlight.select}
+            />
+          ) : null}
 
           <QualityWatchdog
             watchdog={watchdog}

@@ -69,7 +69,7 @@ export function NotificationsMenu() {
   const { isAuthenticated } = useConvexAuth();
   const notifications = useQuery(
     (api as any).notifications?.getMyNotifications,
-    isAuthenticated ? {} : "skip"
+    isAuthenticated ? { limit: 10 } : "skip"
   );
   const unreadCount =
     useQuery(

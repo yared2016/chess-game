@@ -1,11 +1,9 @@
-import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
 import { PlayerSync } from "@/components/providers/player-sync";
-import { NavigationProgress } from "@/components/providers/navigation-progress";
 import { SiteHeader } from "@/components/nav/site-header";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -120,9 +118,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <ConvexClientProvider>
             <ThemeProvider attribute="class" defaultTheme="dark" enableSystem enableColorScheme disableTransitionOnChange>
               <TooltipProvider>
-                <Suspense fallback={null}>
-                  <NavigationProgress />
-                </Suspense>
                 <PlayerSync />
                 <SiteHeader />
                 <main className="w-full min-w-0">{children}</main>

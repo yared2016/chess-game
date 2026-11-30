@@ -75,7 +75,23 @@ export function ModePicker() {
   const [roomBusy, setRoomBusy] = useState(false);
 
   useEffect(() => {
-    void preloadBoard3D().catch(() => undefined);
+    // Defer warming the heavy 3D chunk (~1.5 MB) until after first paint/idle so
+    // navigation and interactive controls on /play never compete for bandwidth.
+    if (typeof window === "undefined") return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(() => {
+        void preloadBoard3D().catch(() => undefined);
+      }, { timeout: 2500 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => {
+      void preloadBoard3D().catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const seatsRef = useRef<HTMLDivElement | null>(null);

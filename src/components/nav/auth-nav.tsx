@@ -85,11 +85,14 @@ function MobileAccountMenu({
 
   const { isAuthenticated } = useConvexAuth();
   const me = useQuery(api.players.me, isAuthenticated ? {} : "skip");
-  const incomingRequests = useQuery(api.friends.myIncomingRequests, isAuthenticated ? {} : "skip");
+  const incomingRequests = useQuery(
+    api.friends.myIncomingRequests,
+    isAuthenticated && open ? {} : "skip",
+  );
   const unreadCount =
     useQuery(
       (api as any).notifications?.getUnreadCount,
-      isAuthenticated ? {} : "skip"
+      isAuthenticated && open ? {} : "skip",
     ) ?? 0;
 
   useEffect(() => {

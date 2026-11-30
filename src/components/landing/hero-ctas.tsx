@@ -8,6 +8,7 @@
 // visitor goes straight to the lobby, a guest goes to sign-up. Why client-side and
 // not `auth()`: see the note at the top of auth-nav.tsx.
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/ui";
@@ -18,6 +19,7 @@ import { cn } from "@/lib/ui";
 const HERO_BUTTON = "h-11 cursor-pointer px-5 text-[15px] transition-colors duration-(--dur-micro)";
 
 export function HeroCtas({ className }: { className?: string }) {
+  const router = useRouter();
   const { isLoaded, isSignedIn } = useAuth();
   // While Clerk loads, point at /play: the proxy sends a guest to /sign-in with the
   // destination attached, which is the same place the sign-up link lands them.
@@ -32,7 +34,7 @@ export function HeroCtas({ className }: { className?: string }) {
         window.history.pushState(null, "", "#live-now");
       } catch {}
     } else {
-      window.location.href = "/play";
+      router.push("/play#at-the-boards");
     }
   };
 

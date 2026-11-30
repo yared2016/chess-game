@@ -52,6 +52,19 @@ interface FindOpponentModalProps {
 const PRESET_STAKES = [0, 10, 25, 50, 100, 200];
 
 export function FindOpponentModal({ isOpen, onClose, opponent }: FindOpponentModalProps) {
+  if (!isOpen || !opponent) return null;
+  return <FindOpponentModalInner isOpen={isOpen} onClose={onClose} opponent={opponent} />;
+}
+
+function FindOpponentModalInner({
+  isOpen,
+  onClose,
+  opponent,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  opponent: OpponentSummary;
+}) {
   const createChallenge = useMutation(api.challenges.createChallenge);
   const balance = useQuery(api.wallets.getBalance);
 
@@ -61,8 +74,6 @@ export function FindOpponentModal({ isOpen, onClose, opponent }: FindOpponentMod
   const [customStakeInput, setCustomStakeInput] = useState("");
   const [preferredColor, setPreferredColor] = useState<"random" | "white" | "black">("random");
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  if (!opponent) return null;
 
   const availableBalance = balance?.available ?? 0;
   const isStakeExceedingBalance = stake > 0 && stake > availableBalance;

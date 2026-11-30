@@ -34,7 +34,7 @@ export function usePlayerSync(): void {
 
   const settings = useQuery(
     api.players.me,
-    isAuthenticated && session?.role === "player" ? {} : "skip",
+    isAuthenticated ? {} : "skip",
   );
 
   useEffect(() => {

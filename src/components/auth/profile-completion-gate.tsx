@@ -19,11 +19,11 @@ export function ProfileCompletionGate({ children }: { children: React.ReactNode 
     api.staff.getPortalSession,
     isAuthenticated ? {} : "skip",
   );
+  // Subscribe in parallel so Convex deduplicates against SiteHeader's `players.me`
+  // query instead of waiting sequentially for `getPortalSession` to land first.
   const me = useQuery(
     api.players.me,
-    isAuthenticated && session && session.role !== "owner" && session.role !== "staff_admin"
-      ? {}
-      : "skip",
+    isAuthenticated ? {} : "skip",
   );
 
   const isStaffSession = session?.role === "owner" || session?.role === "staff_admin";
@@ -42,7 +42,7 @@ export function ProfileCompletionGate({ children }: { children: React.ReactNode 
     }
   }, [authLoading, isAuthenticated, session, isStaffSession, staffRedirect, me, pathname, router]);
 
-  if (isAuthenticated && isStaffSession) {
+  if ((authLoading || isAuthenticated) && isStaffSession) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
         <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
@@ -53,8 +53,11 @@ export function ProfileCompletionGate({ children }: { children: React.ReactNode 
     );
   }
 
-  if (isAuthenticated && pathname !== "/complete-profile") {
-    if (session === undefined || me === undefined) {
+  // Wait for auth + session + player check BEFORE mounting protected children once
+  // (avoids mount -> unmount -> remount flicker on cold load when isAuthenticated
+  // transitions false -> true while Convex mints the Clerk JWT).
+  if ((authLoading || isAuthenticated) && pathname !== "/complete-profile") {
+    if (authLoading || !isAuthenticated || session === undefined || me === undefined) {
       return (
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
           <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />

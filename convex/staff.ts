@@ -31,8 +31,6 @@ export const getPortalSession = query({
     }
 
     const principal = await resolvePortalPrincipal(ctx);
-    const existingPlayer = await playerForIdentity(ctx, identity);
-
     if (principal) {
       return {
         authenticated: true as const,
@@ -42,10 +40,12 @@ export const getPortalSession = query({
         role: principal.role,
         permissions: principal.permissions,
         staffAccountId: principal.staffAccountId,
-        hasPlayerProfile: existingPlayer !== null,
-        playerUsername: existingPlayer?.username,
+        hasPlayerProfile: principal._id !== undefined,
+        playerUsername: principal._id !== undefined ? principal.username : undefined,
       };
     }
+
+    const existingPlayer = await playerForIdentity(ctx, identity);
 
     if (existingPlayer) {
       return {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePreloadedQuery, type Preloaded, useQuery } from "convex/react";
+import { useConvexAuth, usePreloadedQuery, type Preloaded, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { ProfileHeaderView, type ProfileSummary } from "./profile-header";
 import { RatingSparkline } from "./rating-sparkline";
@@ -59,11 +59,56 @@ export function ProfileDashboard({
   preloaded,
   username,
 }: {
+  preloaded: Preloaded<typeof api.players.getByUsername> | null;
+  username: string;
+}) {
+  if (preloaded) {
+    return <PreloadedProfileDashboard preloaded={preloaded} username={username} />;
+  }
+  return <LiveProfileDashboard username={username} />;
+}
+
+function PreloadedProfileDashboard({
+  preloaded,
+  username,
+}: {
   preloaded: Preloaded<typeof api.players.getByUsername>;
   username: string;
 }) {
   const profile = usePreloadedQuery(preloaded);
-  const me = useQuery(api.players.me);
+  return <ProfileDashboardBody profile={profile} username={username} />;
+}
+
+function LiveProfileDashboard({ username }: { username: string }) {
+  const profile = useQuery(api.players.getByUsername, { username });
+  if (profile === undefined) {
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="h-36 rounded-3xl border border-border/70 bg-card/60" />
+        <div className="h-12 rounded-2xl border border-border/70 bg-card/40" />
+        <div className="h-64 rounded-3xl border border-border/70 bg-card/40" />
+      </div>
+    );
+  }
+  if (profile === null) {
+    return (
+      <div className="rounded-3xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+        Player not found.
+      </div>
+    );
+  }
+  return <ProfileDashboardBody profile={profile} username={username} />;
+}
+
+function ProfileDashboardBody({
+  profile,
+  username,
+}: {
+  profile: ProfileSummary | null;
+  username: string;
+}) {
+  const { isAuthenticated } = useConvexAuth();
+  const me = useQuery(api.players.me, isAuthenticated ? {} : "skip");
   const isOwnProfile = Boolean(
     me && username && me.username.toLowerCase() === username.toLowerCase()
   );

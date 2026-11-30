@@ -118,15 +118,18 @@ export const sendEmailAction = internalAction({
 });
 
 export const getMyNotifications = query({
-  args: {},
-  handler: async (ctx) => {
+  args: {
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
     const player = await optionalPlayer(ctx);
     if (!player) return [];
+    const limit = Math.min(Math.max(1, args.limit ?? 30), 50);
     const notifications = await ctx.db
       .query("notifications")
       .withIndex("by_userId", (q) => q.eq("userId", player._id))
       .order("desc")
-      .take(30);
+      .take(limit);
 
     return notifications;
   },

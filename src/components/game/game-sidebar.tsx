@@ -340,7 +340,6 @@ function ProfileLink({ player }: { player: PlayerSummary | null }) {
   if (player === null) return null;
   return (
     <Link
-      prefetch={false}
       href={`/profile/${player.username}`}
       className={cn("rounded-sm text-primary underline-offset-2 hover:underline", focusRing)}
     >

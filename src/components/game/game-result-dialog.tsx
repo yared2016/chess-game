@@ -795,7 +795,6 @@ export function GameResultDialog({
             </div>
 
             <Link
-              prefetch={false}
               href={lobbyHref}
               onClick={() => {
                 setDismissedFor(dismissKey);

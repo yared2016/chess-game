@@ -86,17 +86,21 @@ export function getConfiguredOwnerEmails(): Set<string> {
   return emails;
 }
 
-export async function getOwnerClerkId(ctx: AnyCtx): Promise<string | null> {
+async function loadDefaultSystemConfig(ctx: AnyCtx): Promise<Doc<"systemConfig"> | null> {
   try {
-    const systemConfig = await ctx.db
+    return await ctx.db
       .query("systemConfig")
       .withIndex("by_key", (q) => q.eq("key", "default"))
       .unique();
-    if (systemConfig?.owner_identity) {
-      return systemConfig.owner_identity;
-    }
   } catch {
-    // systemConfig may not exist yet during early bootstrap or isolated tests
+    return null;
+  }
+}
+
+export async function getOwnerClerkId(ctx: AnyCtx): Promise<string | null> {
+  const systemConfig = await loadDefaultSystemConfig(ctx);
+  if (systemConfig?.owner_identity) {
+    return systemConfig.owner_identity;
   }
   return process.env.OWNER_CLERK_ID || process.env.ADMIN_CLERK_ID || DEFAULT_OWNER_CLERK_ID;
 }
@@ -129,9 +133,14 @@ export async function resolvePortalPrincipal(ctx: AnyCtx): Promise<AdminPrincipa
 
   const email = normalizedEmail(identity);
   const ownerEmails = getConfiguredOwnerEmails();
-  const ownerClerkId = await getOwnerClerkId(ctx);
-  const staffAccount = await lookupStaffAccount(ctx, identity);
-  const legacyPlayer = await playerForIdentity(ctx, identity);
+  const [systemConfig, staffAccount, legacyPlayer] = await Promise.all([
+    loadDefaultSystemConfig(ctx),
+    lookupStaffAccount(ctx, identity),
+    playerForIdentity(ctx, identity),
+  ]);
+  const ownerClerkId =
+    systemConfig?.owner_identity ??
+    (process.env.OWNER_CLERK_ID || process.env.ADMIN_CLERK_ID || DEFAULT_OWNER_CLERK_ID);
   const legacyPlayerAny = legacyPlayer as (Doc<"players"> & { adminRole?: string }) | null;
 
   const envOwnerMatch =
@@ -162,16 +171,7 @@ export async function resolvePortalPrincipal(ctx: AnyCtx): Promise<AdminPrincipa
     };
   }
 
-  let configPerms: string[] | undefined;
-  try {
-    const systemConfig = await ctx.db
-      .query("systemConfig")
-      .withIndex("by_key", (q) => q.eq("key", "default"))
-      .unique();
-    configPerms = systemConfig?.staff_permissions?.[identity.subject];
-  } catch {
-    configPerms = undefined;
-  }
+  const configPerms = systemConfig?.staff_permissions?.[identity.subject];
 
   if (
     (staffAccount !== null && staffAccount.isActive && staffAccount.role === "staff_admin") ||
