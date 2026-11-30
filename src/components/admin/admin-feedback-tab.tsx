@@ -27,6 +27,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FeedbackDetailModal, FeedbackItem } from "./feedback-detail-modal";
 import { cn } from "@/lib/ui";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 type FeedbackCategory =
   | "chess_game"
@@ -61,13 +63,20 @@ export function AdminFeedbackTab() {
   const [selectedTicketId, setSelectedTicketId] = useState<Id<"feedback"> | null>(null);
   const [fallbackSelectedTicket, setFallbackSelectedTicket] = useState<FeedbackItem | null>(null);
 
+  const filterKey = `${statusFilter}:${categoryFilter}:${search.trim().toLowerCase()}`;
+  const pagination = useCursorPagination(filterKey);
+
   const stats = useQuery(api.feedback.adminGetStats, {});
-  const feedbackList = useQuery(api.feedback.adminList, {
+  const feedbackPage = useQuery(api.feedback.adminListPaginated, {
     search: search.trim() || undefined,
     status: statusFilter !== "ALL" ? (statusFilter as "NEW" | "IN_REVIEW" | "RESOLVED" | "CLOSED") : undefined,
     category: categoryFilter !== "ALL" ? (categoryFilter as FeedbackCategory) : undefined,
-    limit: 100,
+    cursor: pagination.cursor,
+    page: pagination.page,
+    pageSize: 10,
   });
+  const feedbackList = feedbackPage?.items;
+  const pageMeta = pagination.bindResult(feedbackPage);
 
   const activeTicket =
     (selectedTicketId ? feedbackList?.find((t) => t._id === selectedTicketId) : null) ??
@@ -230,7 +239,7 @@ export function AdminFeedbackTab() {
       ) : (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between px-1 text-xs text-muted-foreground font-semibold uppercase tracking-wider">
-            <span>Showing {feedbackList.length} Ticket{feedbackList.length === 1 ? "" : "s"}</span>
+            <span>Showing {feedbackPage?.totalCount ?? feedbackList.length} Ticket{(feedbackPage?.totalCount ?? feedbackList.length) === 1 ? "" : "s"}</span>
           </div>
 
           <div className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-card/80 overflow-hidden shadow-sm">
@@ -346,6 +355,7 @@ export function AdminFeedbackTab() {
               );
             })}
           </div>
+          <PaginationControls {...pageMeta} />
         </div>
       )}
     </div>

@@ -2,8 +2,10 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import { MiniBoard } from "@/components/ui-kit";
 import { DEFAULT_FEN } from "@/lib/constants";
 import { formatColour, formatDate, formatMode, formatOutcome, outcomeFor, pluralize, formatEndReason } from "@/lib/format";
@@ -142,35 +144,46 @@ function GameModeFilterDropdown({
 }
 
 export function GameHistoryView() {
+  const convex = useConvex();
   const [resultFilter, setResultFilter] = useState<"all" | "win" | "loss" | "draw">("all");
   const [modeFilter, setModeFilter] = useState<GameMode | "all">("all");
   const [stakedOnly, setStakedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [copiedPgnGameId, setCopiedPgnGameId] = useState<string | null>(null);
+  const pgnCacheRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed === debouncedSearch) return;
+    const t = setTimeout(() => setDebouncedSearch(trimmed), 200);
+    return () => clearTimeout(t);
+  }, [searchQuery, debouncedSearch]);
 
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
+  const filterKey = `${resultFilter}:${modeFilter}:${stakedOnly}:${debouncedSearch}`;
+  const pagination = useCursorPagination(filterKey);
 
   // Queries
   const stats = useQuery(api.games.getPlayerHistoryStats, isAuthenticated ? {} : "skip");
-  const games = useQuery(
-    api.games.getPlayerGames,
+  const gamesPage = useQuery(
+    api.games.getPlayerGamesPaginated,
     isAuthenticated
       ? {
-          limit: 60,
+          cursor: pagination.cursor,
+          page: pagination.page,
+          pageSize: 10,
           result: resultFilter === "all" ? undefined : resultFilter,
           mode: modeFilter === "all" ? undefined : modeFilter,
           stakedOnly: stakedOnly ? true : undefined,
+          search: debouncedSearch || undefined,
         }
       : "skip"
   );
-
-  // Client-side search filter by opponent name
-  const filteredGames = useMemo(() => {
-    return (games || []).filter((g) => {
-      if (!searchQuery.trim()) return true;
-      return g.opponentName.toLowerCase().includes(searchQuery.trim().toLowerCase());
-    });
-  }, [games, searchQuery]);
+  const filteredGames = gamesPage?.items ?? [];
+  const games = gamesPage?.items;
+  const totalGamesCount = gamesPage?.totalCount ?? filteredGames.length;
+  const pageMeta = pagination.bindResult(gamesPage);
 
   const hasActiveFilters = resultFilter !== "all" || modeFilter !== "all" || stakedOnly || searchQuery.trim() !== "";
 
@@ -181,12 +194,29 @@ export function GameHistoryView() {
     setSearchQuery("");
   };
 
-  const handleDownloadPgn = (game: any) => {
-    if (!game.pgn) {
+  const resolvePgn = async (gameId: string, inlinePgn?: string): Promise<string | null> => {
+    if (inlinePgn) return inlinePgn;
+    const cached = pgnCacheRef.current.get(gameId);
+    if (cached) return cached;
+    try {
+      const fetched = await convex.query(api.games.getGamePgn, { gameId: gameId as any });
+      if (fetched) {
+        pgnCacheRef.current.set(gameId, fetched);
+        return fetched;
+      }
+    } catch {
+      // fall through to null
+    }
+    return null;
+  };
+
+  const handleDownloadPgn = async (game: any) => {
+    const pgn = await resolvePgn(String(game._id), game.pgn);
+    if (!pgn) {
       toast.error("No PGN record available for this match");
       return;
     }
-    const blob = new Blob([game.pgn], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([pgn], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -198,7 +228,8 @@ export function GameHistoryView() {
     toast.success("PGN downloaded successfully!");
   };
 
-  const handleCopyPgn = (gameId: string, pgn?: string) => {
+  const handleCopyPgn = async (gameId: string, inlinePgn?: string) => {
+    const pgn = await resolvePgn(String(gameId), inlinePgn);
     if (!pgn) {
       toast.error("No PGN available for this match");
       return;
@@ -586,7 +617,7 @@ export function GameHistoryView() {
 
           {/* Matches Counter */}
           <span className="text-[11px] font-bold text-muted-foreground shrink-0 hidden sm:inline-block">
-            Showing {filteredGames.length} {filteredGames.length === 1 ? "match" : "matches"}
+            Showing {totalGamesCount} {totalGamesCount === 1 ? "match" : "matches"}
           </span>
         </div>
       </div>
@@ -707,34 +738,30 @@ export function GameHistoryView() {
                     </span>
 
                     {/* Copy PGN Button */}
-                    {game.pgn && (
-                      <button
-                        type="button"
-                        onClick={() => handleCopyPgn(game._id, game.pgn)}
-                        className="p-1.5 sm:p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
-                        title="Copy PGN"
-                        aria-label="Copy PGN"
-                      >
-                        {copiedPgnGameId === game._id ? (
-                          <Check className="size-3.5 sm:size-4 text-emerald-500" />
-                        ) : (
-                          <Copy className="size-3.5 sm:size-4" />
-                        )}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPgn(game._id, game.pgn)}
+                      className="p-1.5 sm:p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
+                      title="Copy PGN"
+                      aria-label="Copy PGN"
+                    >
+                      {copiedPgnGameId === game._id ? (
+                        <Check className="size-3.5 sm:size-4 text-emerald-500" />
+                      ) : (
+                        <Copy className="size-3.5 sm:size-4" />
+                      )}
+                    </button>
 
                     {/* Download PGN Button */}
-                    {game.pgn && (
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadPgn(game)}
-                        className="p-1.5 sm:p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
-                        title="Download PGN"
-                        aria-label="Download PGN"
-                      >
-                        <Download className="size-3.5 sm:size-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadPgn(game)}
+                      className="p-1.5 sm:p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
+                      title="Download PGN"
+                      aria-label="Download PGN"
+                    >
+                      <Download className="size-3.5 sm:size-4" />
+                    </button>
                   </div>
                 </div>
 
@@ -807,6 +834,7 @@ export function GameHistoryView() {
               </div>
             );
           })}
+          <PaginationControls {...pageMeta} />
         </div>
       )}
     </div>

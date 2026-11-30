@@ -24,6 +24,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatEtb, formatDateTime, describeError } from "../format";
 import { cn } from "@/lib/utils";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 interface AdminDepositRow {
   _id: Id<"deposits">;
@@ -86,18 +88,32 @@ export function AdminFinanceOpsSection({
 }: AdminFinanceOpsSectionProps) {
   const [subTab, setSubTab] = useState<"deposits" | "withdrawals" | "ledger">("deposits");
   const [statusFilter, setStatusFilter] = useState<"pending" | "all">("pending");
+  const depositsPagination = useCursorPagination(`dep:${statusFilter}`);
+  const withdrawalsPagination = useCursorPagination(`wdr:${statusFilter}`);
+  const ledgerPagination = useCursorPagination("admin-ledger");
 
-  const deposits = useQuery(api.deposits.listAdminDeposits, {
+  const depositsPage = useQuery(api.deposits.listAdminDepositsPaginated, {
     status: statusFilter,
-    limit: 100,
-  }) as AdminDepositRow[] | undefined;
-  const withdrawals = useQuery(api.withdrawals.listAdminWithdrawals, {
+    cursor: depositsPagination.cursor,
+    page: depositsPagination.page,
+    pageSize: 10,
+  });
+  const withdrawalsPage = useQuery(api.withdrawals.listAdminWithdrawalsPaginated, {
     status: statusFilter,
-    limit: 100,
-  }) as AdminWithdrawalRow[] | undefined;
-  const unifiedTxs = useQuery(api.admin.getUnifiedTransactions, { limit: 60 }) as
-    | UnifiedTxRow[]
-    | undefined;
+    cursor: withdrawalsPagination.cursor,
+    page: withdrawalsPagination.page,
+    pageSize: 10,
+  });
+  const unifiedTxsPage = useQuery(
+    api.admin.getUnifiedTransactionsPaginated,
+    subTab === "ledger" ? { page: ledgerPagination.page, pageSize: 10 } : "skip",
+  );
+  const deposits = depositsPage?.items as AdminDepositRow[] | undefined;
+  const withdrawals = withdrawalsPage?.items as AdminWithdrawalRow[] | undefined;
+  const unifiedTxs = unifiedTxsPage?.items as UnifiedTxRow[] | undefined;
+  const depositsMeta = depositsPagination.bindResult(depositsPage);
+  const withdrawalsMeta = withdrawalsPagination.bindResult(withdrawalsPage);
+  const ledgerMeta = ledgerPagination.bindResult(unifiedTxsPage);
 
   const approveDeposit = useMutation(api.deposits.approve);
   const rejectDeposit = useMutation(api.deposits.reject);
@@ -371,6 +387,9 @@ export function AdminFinanceOpsSection({
               </tbody>
             </table>
           </div>
+          <div className="px-4 pb-3 border-t border-border/50">
+            <PaginationControls {...depositsMeta} />
+          </div>
         </div>
       )}
 
@@ -473,6 +492,9 @@ export function AdminFinanceOpsSection({
               </tbody>
             </table>
           </div>
+          <div className="px-4 pb-3 border-t border-border/50">
+            <PaginationControls {...withdrawalsMeta} />
+          </div>
         </div>
       )}
 
@@ -484,7 +506,7 @@ export function AdminFinanceOpsSection({
             <div className="px-4 py-3 border-b border-border flex items-center justify-between">
               <h3 className="text-sm font-bold">Recent Ledger Transactions</h3>
               <span className="text-xs text-muted-foreground font-mono">
-                {unifiedTxs?.length ?? 0} entries
+                {unifiedTxsPage?.totalCount ?? unifiedTxs?.length ?? 0} entries
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -537,6 +559,7 @@ export function AdminFinanceOpsSection({
                 </tbody>
               </table>
             </div>
+            <PaginationControls {...ledgerMeta} className="px-4 py-3 border-t border-border" />
           </div>
         </div>
       )}

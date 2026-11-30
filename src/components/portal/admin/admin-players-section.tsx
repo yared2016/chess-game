@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "convex/react";
 import { Search, ShieldAlert, Wallet } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
@@ -9,6 +9,8 @@ import { StatusBadge } from "@/components/admin/ui";
 import { Input } from "@/components/ui/input";
 import { formatEtb } from "../format";
 import { cn } from "@/lib/utils";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 interface AdminPlayerRow {
   _id: Id<"players">;
@@ -36,20 +38,27 @@ export interface AdminPlayersSectionProps {
 
 export function AdminPlayersSection({ onSelectPlayer }: AdminPlayersSectionProps) {
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "frozen" | "banned">("all");
 
-  const result = useQuery(api.admin.searchPlayers, {
-    query: search.trim() || undefined,
-    limit: 80,
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === debouncedSearch) return;
+    const t = setTimeout(() => setDebouncedSearch(trimmed), 200);
+    return () => clearTimeout(t);
+  }, [search, debouncedSearch]);
+
+  const pagination = useCursorPagination(`${filter}:${debouncedSearch}`);
+  const playersPage = useQuery(api.admin.searchPlayersPaginated, {
+    query: debouncedSearch || undefined,
+    statusFilter: filter,
+    page: pagination.page,
+    pageSize: 10,
   });
 
-  const allPlayers: AdminPlayerRow[] = Array.isArray(result) ? result : [];
-  const players = allPlayers.filter((p) => {
-    if (filter === "banned") return Boolean(p.isFairPlayBanned);
-    if (filter === "frozen") return p.wallet.status === "frozen";
-    if (filter === "active") return !p.isFairPlayBanned && p.wallet.status === "active";
-    return true;
-  });
+  const players: AdminPlayerRow[] = (playersPage?.items ?? []) as AdminPlayerRow[];
+  const result = playersPage;
+  const pageMeta = pagination.bindResult(playersPage);
 
   return (
     <div className="space-y-4">
@@ -157,6 +166,9 @@ export function AdminPlayersSection({ onSelectPlayer }: AdminPlayersSectionProps
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 pb-3 border-t border-border/50">
+          <PaginationControls {...pageMeta} />
         </div>
       </div>
     </div>

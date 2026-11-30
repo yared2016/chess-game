@@ -30,6 +30,8 @@ import { cn, initials } from "@/lib/ui";
 import { formatRating } from "@/lib/format";
 import { toast } from "sonner";
 import { describeConvexError } from "@/lib/errors";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 export function FriendsHub() {
   const router = useRouter();
@@ -41,8 +43,19 @@ export function FriendsHub() {
   const [activeActionFriend, setActiveActionFriend] = useState<FriendActionTarget | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const friendsPagination = useCursorPagination(friendSearch.trim().toLowerCase());
+
   // Convex queries
-  const friends = useQuery(api.friends.myFriends, isAuthenticated ? {} : "skip");
+  const friendsPage = useQuery(
+    (api.friends as any).myFriendsPaginated,
+    isAuthenticated
+      ? {
+          search: friendSearch.trim() || undefined,
+          page: friendsPagination.page,
+          pageSize: 10,
+        }
+      : "skip",
+  );
   const incomingRequests = useQuery(api.friends.myIncomingRequests, isAuthenticated ? {} : "skip");
   const outgoingRequests = useQuery(api.friends.myOutgoingRequests, isAuthenticated ? {} : "skip");
   const blocks = useQuery(api.friends.myBlocks, isAuthenticated ? {} : "skip");
@@ -64,17 +77,13 @@ export function FriendsHub() {
   const unblockPlayer = useMutation(api.friends.unblockPlayer);
 
   const pendingIncomingCount = incomingRequests?.length ?? 0;
-  const friendsCount = friends?.length ?? 0;
+  const friendsCount = friendsPage?.totalCount ?? 0;
   const outgoingCount = outgoingRequests?.length ?? 0;
   const blockedCount = blocks?.length ?? 0;
 
-  // Filtered friends
-  const filteredFriends = useMemo(() => {
-    if (!friends) return [];
-    if (!friendSearch.trim()) return friends;
-    const q = friendSearch.toLowerCase().trim();
-    return friends.filter((f) => f.username.toLowerCase().includes(q));
-  }, [friends, friendSearch]);
+  const friends = friendsPage?.items as Array<any> | undefined;
+  const friendsPageMeta = friendsPagination.bindResult(friendsPage);
+  const filteredFriends = friends ?? [];
 
   const handleAccept = async (friendshipId: any, username: string) => {
     try {
@@ -284,7 +293,7 @@ export function FriendsHub() {
       {activeTab === "friends" && (
         <div className="space-y-4">
           {/* Search bar inside Friends tab */}
-          {friends && friends.length > 0 && (
+          {(friendsCount > 0 || friendSearch.trim().length > 0) && (
             <div className="relative max-w-md">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
@@ -303,7 +312,7 @@ export function FriendsHub() {
                 <div key={i} className="h-24 rounded-2xl bg-card/60 animate-pulse border border-border/60" />
               ))}
             </div>
-          ) : friends.length === 0 ? (
+          ) : friendsCount === 0 && !friendSearch.trim() ? (
             <div className="rounded-3xl border border-dashed border-border/90 bg-card/40 p-10 text-center space-y-4">
               <div className="size-14 mx-auto rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
                 <Users className="size-7 opacity-80" />
@@ -386,6 +395,7 @@ export function FriendsHub() {
               ))}
             </div>
           )}
+          {filteredFriends.length > 0 && <PaginationControls {...friendsPageMeta} />}
         </div>
       )}
 

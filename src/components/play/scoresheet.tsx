@@ -17,6 +17,8 @@
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DIFFICULTIES } from "@/lib/difficulty";
 import {
@@ -29,7 +31,7 @@ import {
 import type { Colour, Difficulty, GameMode, GameStatus, Winner } from "@/lib/types";
 import { cn } from "@/lib/ui";
 
-export const RECENT_LIMIT = 8;
+export const RECENT_LIMIT = 10;
 
 const MARK_LETTER: Record<Exclude<ResultOutcome, "ongoing">, string> = {
   win: "W",
@@ -133,7 +135,6 @@ export function ScoresheetRow({ game }: { game: ScoresheetGame }) {
 
       <td className="py-2.5 text-right align-middle">
         <Link
-          prefetch={false}
           href={`/game/${game._id}`}
           aria-label={`${live ? "Open" : "Replay"} the game against ${game.opponentName}`}
           className={cn(
@@ -210,8 +211,25 @@ export function ScoresheetView({ games }: { games: ScoresheetGame[] }) {
 
 /** The Convex-connected half. Stays skipped until the session is validated. */
 export function Scoresheet({ enabled }: { enabled: boolean }) {
-  const games = useQuery(api.games.myRecentGames, enabled ? { limit: RECENT_LIMIT } : "skip");
+  const pagination = useCursorPagination("play-recent-games");
+  const gamesPage = useQuery(
+    api.games.myRecentGamesPaginated,
+    enabled
+      ? {
+          cursor: pagination.cursor,
+          page: pagination.page,
+          pageSize: 10,
+        }
+      : "skip",
+  );
 
-  if (games === undefined) return <ScoresheetSkeleton />;
-  return <ScoresheetView games={games} />;
+  if (gamesPage === undefined) return <ScoresheetSkeleton />;
+
+  const pageMeta = pagination.bindResult(gamesPage);
+  return (
+    <div className="space-y-2">
+      <ScoresheetView games={gamesPage.items as ScoresheetGame[]} />
+      <PaginationControls {...pageMeta} />
+    </div>
+  );
 }

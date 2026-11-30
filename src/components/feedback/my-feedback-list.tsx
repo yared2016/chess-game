@@ -23,6 +23,8 @@ import {
   Gamepad2,
 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import { Id } from "../../../convex/_generated/dataModel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -151,7 +153,14 @@ function AttachmentButton({
 }
 
 export function MyFeedbackList({ onCreateFeedback }: MyFeedbackListProps) {
-  const feedbackList = useQuery(api.feedback.getMyFeedback);
+  const pagination = useCursorPagination("my-feedback");
+  const feedbackPage = useQuery(api.feedback.getMyFeedbackPaginated, {
+    cursor: pagination.cursor,
+    page: pagination.page,
+    pageSize: 10,
+  });
+  const feedbackList = feedbackPage?.items;
+  const pageMeta = pagination.bindResult(feedbackPage);
 
   // Loading state
   if (feedbackList === undefined) {
@@ -203,7 +212,7 @@ export function MyFeedbackList({ onCreateFeedback }: MyFeedbackListProps) {
     <div className="space-y-4">
       <div className="flex items-center justify-between px-1">
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-          Your Submissions ({feedbackList.length})
+          Your Submissions ({feedbackPage?.totalCount ?? feedbackList.length})
         </p>
         {onCreateFeedback && (
           <Button
@@ -308,6 +317,8 @@ export function MyFeedbackList({ onCreateFeedback }: MyFeedbackListProps) {
           );
         })}
       </div>
+
+      <PaginationControls {...pageMeta} />
     </div>
   );
 }

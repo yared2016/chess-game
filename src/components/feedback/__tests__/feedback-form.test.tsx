@@ -172,33 +172,53 @@ describe("FeedbackForm Component", () => {
 
 describe("MyFeedbackList Component", () => {
   it("renders empty state when player has no submissions", () => {
-    mockFeedbackQuery.mockReturnValue([]);
+    mockFeedbackQuery.mockReturnValue({
+      items: [],
+      page: 1,
+      pageSize: 10,
+      totalCount: 0,
+      totalPages: 1,
+      hasPrevious: false,
+      hasNext: false,
+      continueCursor: null,
+      isDone: true,
+    });
     const markup = renderToStaticMarkup(<MyFeedbackList />);
     expect(markup).toContain("No Feedback Yet");
     expect(markup).toContain("You have not submitted any feedback tickets yet");
   });
 
   it("renders submissions list with category, status, and context", () => {
-    mockFeedbackQuery.mockReturnValue([
-      {
-        _id: "fb_123" as unknown as Id<"feedback">,
-        category: "chess_game",
-        description: "En passant did not allow capture on e6.",
-        gameId: "game_blitz_77",
-        opponentUsername: "gm_bot",
-        status: "IN_REVIEW",
-        createdAt: 1700000000000,
-        attachments: [
-          {
-            storageId: "storage_1" as unknown as Id<"_storage">,
-            fileName: "screenshot.png",
-            fileType: "image/png",
-            fileSize: 2048,
-            uploadedAt: 1700000000000,
-          },
-        ],
-      },
-    ]);
+    mockFeedbackQuery.mockReturnValue({
+      items: [
+        {
+          _id: "fb_123" as unknown as Id<"feedback">,
+          category: "chess_game",
+          description: "En passant did not allow capture on e6.",
+          gameId: "game_blitz_77",
+          opponentUsername: "gm_bot",
+          status: "IN_REVIEW",
+          createdAt: 1700000000000,
+          attachments: [
+            {
+              storageId: "storage_1" as unknown as Id<"_storage">,
+              fileName: "screenshot.png",
+              fileType: "image/png",
+              fileSize: 2048,
+              uploadedAt: 1700000000000,
+            },
+          ],
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+      hasPrevious: false,
+      hasNext: false,
+      continueCursor: null,
+      isDone: true,
+    });
 
     const markup = renderToStaticMarkup(<MyFeedbackList />);
     expect(markup).toContain("Chess Game");

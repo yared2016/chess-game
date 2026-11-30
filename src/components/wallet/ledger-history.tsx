@@ -2,6 +2,8 @@
 
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -22,11 +24,16 @@ import { formatEtb } from "@/lib/payments/money";
 
 export function LedgerHistory() {
   const { isAuthenticated } = useConvexAuth();
-  const queryFn = api.ledger?.myLedger as any;
-  const entries = useQuery(
+  const pagination = useCursorPagination("wallet-raw-ledger");
+  const queryFn = api.ledger?.myLedgerPaginated as any;
+  const entriesPage = useQuery(
     queryFn ?? "skip",
-    isAuthenticated && queryFn ? { limit: 50 } : "skip"
+    isAuthenticated && queryFn
+      ? { cursor: pagination.cursor, page: pagination.page, pageSize: 10 }
+      : "skip"
   );
+  const entries = entriesPage?.items;
+  const pageMeta = pagination.bindResult(entriesPage);
 
   if (!entries || entries.length === 0) return null;
 
@@ -51,7 +58,7 @@ export function LedgerHistory() {
         </span>
       </div>
 
-      <div className="divide-y divide-border/60 max-h-[460px] overflow-y-auto">
+      <div className="divide-y divide-border/60">
         {entries.map((entry: any) => {
           const isCredit =
             entry.entryType === "deposit_credit" ||
@@ -189,6 +196,9 @@ export function LedgerHistory() {
             </div>
           );
         })}
+      </div>
+      <div className="px-4 pb-3 border-t border-border/50">
+        <PaginationControls {...pageMeta} />
       </div>
     </div>
   );

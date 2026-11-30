@@ -25,6 +25,8 @@ import {
   Check,
 } from "lucide-react";
 import { cn } from "@/lib/ui";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 const RATING_PRESETS = [
   { label: "All Ratings", min: undefined, max: undefined },
@@ -121,19 +123,32 @@ export function PlayerSearchHub() {
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [onlineOnly, setOnlineOnly] = useState(false);
   const [ratingPresetIdx, setRatingPresetIdx] = useState(0);
 
-  const selectedRatingPreset = RATING_PRESETS[ratingPresetIdx];
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed === debouncedQuery) return;
+    const timer = setTimeout(() => setDebouncedQuery(trimmed), 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery, debouncedQuery]);
 
-  // Search Query
-  const players = useQuery(api.discovery.searchPlayers, {
-    query: searchQuery,
+  const selectedRatingPreset = RATING_PRESETS[ratingPresetIdx];
+  const filterKey = `${debouncedQuery}:${onlineOnly}:${selectedRatingPreset.min ?? ""}:${selectedRatingPreset.max ?? ""}`;
+  const pagination = useCursorPagination(filterKey);
+
+  // Paginated Search Query (<= 10 per page)
+  const playersPage = useQuery(api.discovery.searchPlayersPaginated, {
+    query: debouncedQuery,
     onlineOnly: onlineOnly ? true : undefined,
     minRating: selectedRatingPreset.min,
     maxRating: selectedRatingPreset.max,
-    limit: 30,
+    page: pagination.page,
+    pageSize: 10,
   });
+  const players = playersPage?.items;
+  const pageMeta = pagination.bindResult(playersPage);
 
   const handleResetFilters = () => {
     setSearchQuery("");
@@ -230,7 +245,7 @@ export function PlayerSearchHub() {
         <span>
           {players === undefined
             ? "Searching players..."
-            : `Showing ${players.length} ${players.length === 1 ? "player" : "players"}`}
+            : `Showing ${playersPage?.totalCount ?? players.length} ${(playersPage?.totalCount ?? players.length) === 1 ? "player" : "players"}`}
         </span>
       </div>
 
@@ -271,14 +286,17 @@ export function PlayerSearchHub() {
 
       {/* Players Grid */}
       {players && players.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {players.map((player) => (
-            <PlayerCard
-              key={player._id}
-              player={player}
-              onChallenge={(p) => setSelectedOpponent(p as OpponentSummary)}
-            />
-          ))}
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {players.map((player) => (
+              <PlayerCard
+                key={player._id}
+                player={player}
+                onChallenge={(p) => setSelectedOpponent(p as OpponentSummary)}
+              />
+            ))}
+          </div>
+          <PaginationControls {...pageMeta} />
         </div>
       )}
 

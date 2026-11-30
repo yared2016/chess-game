@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { cn } from "@/lib/ui";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 function formatCountdown(targetMs: number) {
   const diff = Math.max(0, targetMs - Date.now());
@@ -50,6 +51,8 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
 
   const [timeLeft, setTimeLeft] = useState<string>("");
   const [isPairing, setIsPairing] = useState<boolean>(false);
+  const [standingsPage, setStandingsPage] = useState(1);
+  const [matchesPage, setMatchesPage] = useState(1);
 
   // Live countdown clock ticker
   useEffect(() => {
@@ -137,6 +140,20 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
   const isActive = tournament.status === "active";
   const isUpcoming = tournament.status === "upcoming";
   const isCompleted = tournament.status === "completed";
+
+  const standingsTotalPages = Math.max(1, Math.ceil(tournament.standings.length / 10));
+  const safeStandingsPage = Math.min(standingsPage, standingsTotalPages);
+  const standingsSlice = tournament.standings.slice(
+    (safeStandingsPage - 1) * 10,
+    safeStandingsPage * 10,
+  );
+
+  const matchesTotalPages = Math.max(1, Math.ceil(tournament.recentMatches.length / 10));
+  const safeMatchesPage = Math.min(matchesPage, matchesTotalPages);
+  const matchesSlice = tournament.recentMatches.slice(
+    (safeMatchesPage - 1) * 10,
+    safeMatchesPage * 10,
+  );
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -349,13 +366,13 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
 
           {/* 1. Mobile Leaderboard Deck (sm:hidden) - ZERO Horizontal Scrolling */}
           <div className="sm:hidden divide-y divide-border/40">
-            {tournament.standings.length === 0 ? (
+            {standingsSlice.length === 0 ? (
               <div className="py-8 text-center text-xs text-muted-foreground">
                 No participants yet. Be the first to join!
               </div>
             ) : (
-              tournament.standings.map((p, idx) => {
-                const rank = idx + 1;
+              standingsSlice.map((p, idx) => {
+                const rank = (safeStandingsPage - 1) * 10 + idx + 1;
                 const isMe = p.playerId === tournament.myParticipant?.playerId;
                 const hasFlame = p.streak >= 2;
 
@@ -450,15 +467,15 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
-                {tournament.standings.length === 0 ? (
+                {standingsSlice.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-muted-foreground">
                       No participants yet. Be the first to join!
                     </td>
                   </tr>
                 ) : (
-                  tournament.standings.map((p, idx) => {
-                    const rank = idx + 1;
+                  standingsSlice.map((p, idx) => {
+                    const rank = (standingsPage - 1) * 10 + idx + 1;
                     const isMe = p.playerId === tournament.myParticipant?.playerId;
                     const hasFlame = p.streak >= 2;
 
@@ -537,6 +554,16 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
               </tbody>
             </table>
           </div>
+          <div className="px-4 pb-3 border-t border-border/50">
+            <PaginationControls
+              page={standingsPage}
+              totalPages={standingsTotalPages}
+              hasPrevious={standingsPage > 1}
+              hasNext={standingsPage < standingsTotalPages}
+              onPrevious={() => setStandingsPage((p) => Math.max(1, p - 1))}
+              onNext={() => setStandingsPage((p) => Math.min(standingsTotalPages, p + 1))}
+            />
+          </div>
         </div>
 
         {/* Live & Recent Matches (Right 4 cols on Desktop) */}
@@ -548,13 +575,13 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
             </h3>
           </div>
 
-          {tournament.recentMatches.length === 0 ? (
+          {matchesSlice.length === 0 ? (
             <p className="text-xs text-muted-foreground py-6 text-center">
               No matches played yet in this arena. Pair up to start the action!
             </p>
           ) : (
-            <div className="space-y-2.5 max-h-[500px] overflow-y-auto pr-1">
-              {tournament.recentMatches.map((m) => {
+            <div className="space-y-2.5">
+              {matchesSlice.map((m) => {
                 const isLive = m.status === "active";
                 return (
                   <div
@@ -593,6 +620,14 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
                   </div>
                 );
               })}
+              <PaginationControls
+                page={matchesPage}
+                totalPages={matchesTotalPages}
+                hasPrevious={matchesPage > 1}
+                hasNext={matchesPage < matchesTotalPages}
+                onPrevious={() => setMatchesPage((p) => Math.max(1, p - 1))}
+                onNext={() => setMatchesPage((p) => Math.min(matchesTotalPages, p + 1))}
+              />
             </div>
           )}
         </div>

@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 export function AdminFairPlayTab() {
   const [activeSubTab, setActiveSubTab] = useState<"flagged" | "reports">("flagged");
@@ -37,9 +39,25 @@ export function AdminFairPlayTab() {
   } | null>(null);
   const [adminNote, setAdminNote] = useState("");
 
+  const flaggedPagination = useCursorPagination("flagged");
+  const reportsPagination = useCursorPagination("reports");
+
   const stats = useQuery(api.fairPlay.getFairPlayStats);
-  const flaggedGames = useQuery(api.fairPlay.listFlaggedGames, { limit: 50 });
-  const reports = useQuery(api.fairPlay.listReports, { status: "all", limit: 50 });
+  const flaggedPage = useQuery(api.fairPlay.listFlaggedGamesPaginated, {
+    cursor: flaggedPagination.cursor,
+    page: flaggedPagination.page,
+    pageSize: 10,
+  });
+  const reportsPage = useQuery(api.fairPlay.listReportsPaginated, {
+    status: "all",
+    cursor: reportsPagination.cursor,
+    page: reportsPagination.page,
+    pageSize: 10,
+  });
+  const flaggedGames = flaggedPage?.items;
+  const reports = reportsPage?.items;
+  const flaggedMeta = flaggedPagination.bindResult(flaggedPage);
+  const reportsMeta = reportsPagination.bindResult(reportsPage);
   const takeActionMutation = useMutation(api.fairPlay.takeFairPlayAction);
 
   const handleExecuteAction = async () => {
@@ -131,7 +149,7 @@ export function AdminFairPlayTab() {
           )}
         >
           <Eye className="size-3.5" />
-          Automated Anomaly Detections ({flaggedGames?.length ?? 0})
+          Automated Anomaly Detections ({flaggedPage?.totalCount ?? flaggedGames?.length ?? 0})
         </button>
 
         <button
@@ -144,7 +162,7 @@ export function AdminFairPlayTab() {
           )}
         >
           <AlertTriangle className="size-3.5" />
-          Peer Reports ({reports?.length ?? 0})
+          Peer Reports ({reportsPage?.totalCount ?? reports?.length ?? 0})
         </button>
       </div>
 
@@ -261,6 +279,9 @@ export function AdminFairPlayTab() {
                   )}
                 </div>
               ))}
+              <div className="px-4 py-2">
+                <PaginationControls {...flaggedMeta} />
+              </div>
             </div>
           ) : (
             <div className="p-12 text-center text-muted-foreground space-y-2">
@@ -348,6 +369,9 @@ export function AdminFairPlayTab() {
                   )}
                 </div>
               ))}
+              <div className="px-4 py-2">
+                <PaginationControls {...reportsMeta} />
+              </div>
             </div>
           ) : (
             <div className="p-12 text-center text-muted-foreground space-y-2">

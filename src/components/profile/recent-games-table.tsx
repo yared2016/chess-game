@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buttonVariants } from "@/components/ui/button";
 import { MiniBoard } from "@/components/ui-kit";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import { DIFFICULTIES } from "@/lib/difficulty";
 import { DEFAULT_FEN } from "@/lib/constants";
 import {
@@ -44,6 +45,7 @@ export interface RecentGame {
   undoCount: number;
   rated: boolean;
   stake?: number;
+  fen?: string;
   createdAt: number;
 }
 
@@ -151,27 +153,6 @@ export function RecentGameRow({ game, fen, lastMove = null }: RecentGameRowProps
   );
 }
 
-function RecentGameRowLive({ game, enabled }: { game: RecentGame; enabled: boolean }) {
-  const view = useQuery(
-    api.games.get,
-    enabled ? { gameId: game._id as Id<"games"> } : "skip",
-  );
-  const doc = view?.game;
-  const last = doc?.lastMove;
-
-  return (
-    <RecentGameRow
-      game={{ ...game, stake: doc?.stake }}
-      fen={doc?.fen}
-      lastMove={
-        last === undefined || last === null
-          ? null
-          : { from: last.from as SquareId, to: last.to as SquareId }
-      }
-    />
-  );
-}
-
 export function RecentGamesView({
   games,
   positions,
@@ -189,26 +170,31 @@ export function RecentGamesView({
   return (
     <ul className="grid gap-2.5">
       {games.map((game) => (
-        <RecentGameRow key={game._id} game={game} fen={positions?.[game._id]} />
+        <RecentGameRow key={game._id} game={game} fen={positions?.[game._id] ?? game.fen} />
       ))}
     </ul>
   );
 }
 
 export function RecentGamesTable({ username }: { username: string }) {
-  const { isAuthenticated } = useConvexAuth();
   const [filter, setFilter] = useState<"all" | "win" | "loss" | "draw">("all");
-  const games = useQuery(api.games.gamesForProfile, { username, limit: RECENT_LIMIT });
-
-  const filteredGames = (games || []).filter((g) => {
-    if (filter === "all") return true;
-    const outcome = outcomeFor(g.status, g.winner, g.myColour);
-    return outcome === filter;
+  const pagination = useCursorPagination(`${username}:${filter}`);
+  const gamesPage = useQuery(api.games.gamesForProfilePaginated, {
+    username,
+    result: filter,
+    cursor: pagination.cursor,
+    page: pagination.page,
+    pageSize: 10,
   });
+  const profile = useQuery(api.players.getByUsername, { username });
 
-  const winCount = (games || []).filter((g) => outcomeFor(g.status, g.winner, g.myColour) === "win").length;
-  const lossCount = (games || []).filter((g) => outcomeFor(g.status, g.winner, g.myColour) === "loss").length;
-  const drawCount = (games || []).filter((g) => outcomeFor(g.status, g.winner, g.myColour) === "draw").length;
+  const games = gamesPage?.items;
+  const pageMeta = pagination.bindResult(gamesPage);
+  const totalCount =
+    profile ? profile.wins + profile.losses + profile.draws : (gamesPage?.totalCount ?? 0);
+  const winCount = profile?.wins ?? 0;
+  const lossCount = profile?.losses ?? 0;
+  const drawCount = profile?.draws ?? 0;
 
   return (
     <section aria-label="Recent games" className="space-y-4">
@@ -235,7 +221,7 @@ export function RecentGamesTable({ username }: { username: string }) {
             }`}
           >
             <span>All</span>
-            <span className="font-mono text-[10px] opacity-75">({games?.length ?? 0})</span>
+            <span className="font-mono text-[10px] opacity-75">({totalCount})</span>
           </button>
           <button
             type="button"
@@ -285,7 +271,7 @@ export function RecentGamesTable({ username }: { username: string }) {
             <Skeleton key={i} className="h-18 w-full rounded-2xl" />
           ))}
         </div>
-      ) : filteredGames.length === 0 ? (
+      ) : games.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border p-10 text-center space-y-2 bg-muted/10">
           <Swords className="size-8 text-muted-foreground/60 mx-auto" />
           <p className="font-semibold text-foreground text-sm">No matches found</p>
@@ -298,10 +284,11 @@ export function RecentGamesTable({ username }: { username: string }) {
       ) : (
         <>
           <ul className="grid gap-2.5">
-            {filteredGames.map((game) => (
-              <RecentGameRowLive key={game._id} game={game} enabled={isAuthenticated} />
+            {games.map((game) => (
+              <RecentGameRow key={game._id} game={game as RecentGame} fen={game.fen} />
             ))}
           </ul>
+          <PaginationControls {...pageMeta} />
           <div className="pt-3 flex justify-center">
             <Link
               href="/history"

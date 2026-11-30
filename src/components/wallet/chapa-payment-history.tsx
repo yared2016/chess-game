@@ -2,6 +2,8 @@
 
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import {
   CheckCircle2,
   Clock,
@@ -13,11 +15,16 @@ import { toast } from "sonner";
 
 export function ChapaPaymentHistory() {
   const { isAuthenticated } = useConvexAuth();
-  const queryFn = api.chapaPayments?.myPayments as any;
-  const payments = useQuery(
+  const pagination = useCursorPagination("chapa-payments");
+  const queryFn = api.chapaPayments?.myPaymentsPaginated as any;
+  const paymentsPage = useQuery(
     queryFn ?? "skip",
-    isAuthenticated && queryFn ? {} : "skip"
+    isAuthenticated && queryFn
+      ? { cursor: pagination.cursor, page: pagination.page, pageSize: 10 }
+      : "skip"
   );
+  const payments = paymentsPage?.items;
+  const pageMeta = pagination.bindResult(paymentsPage);
 
   if (!payments || payments.length === 0) return null;
 
@@ -37,7 +44,7 @@ export function ChapaPaymentHistory() {
         </div>
       </div>
 
-      <div className="divide-y divide-border/60 max-h-[400px] overflow-y-auto">
+      <div className="divide-y divide-border/60">
         {payments.map((payment: any) => {
           const isSuccess = payment.status === "success";
           const isPending = payment.status === "pending";
@@ -117,6 +124,9 @@ export function ChapaPaymentHistory() {
             </div>
           );
         })}
+      </div>
+      <div className="px-4 pb-3 border-t border-border/50">
+        <PaginationControls {...pageMeta} />
       </div>
     </div>
   );

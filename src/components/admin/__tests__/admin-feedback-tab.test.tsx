@@ -15,7 +15,7 @@ vi.mock("convex/react", () => ({
     if (args?.feedbackId && args?.storageId) {
       return mockAttachmentQuery(args);
     }
-    if (args && ("status" in args || "category" in args || "limit" in args || "search" in args)) {
+    if (args && ("status" in args || "category" in args || "limit" in args || "pageSize" in args || "search" in args)) {
       return mockListQuery(args);
     }
     return mockStatsQuery(args);
@@ -40,32 +40,42 @@ beforeEach(() => {
     featureRequestsCount: 4,
   });
 
-  mockListQuery.mockReset().mockReturnValue([
-    {
-      _id: "fb_admin_test_1" as unknown as Id<"feedback">,
-      userId: "player_123" as unknown as Id<"players">,
-      clerkId: "clerk_123",
-      userName: "Grandmaster Kasparov",
-      userEmail: "kasparov@chess.org",
-      category: "chess_game",
-      description: "Castling was permitted after rook move in turn 10.",
-      gameId: "game_blitz_999",
-      opponentUsername: "deep_blue",
-      attachments: [
-        {
-          storageId: "storage_abc" as unknown as Id<"_storage">,
-          fileName: "illegal_castle.png",
-          fileType: "image/png",
-          fileSize: 1048576,
-          uploadedAt: 1700000000000,
-        },
-      ],
-      status: "NEW",
-      emailStatus: "SENT",
-      createdAt: 1700000000000,
-      updatedAt: 1700000000000,
-    },
-  ]);
+  mockListQuery.mockReset().mockReturnValue({
+    items: [
+      {
+        _id: "fb_admin_test_1" as unknown as Id<"feedback">,
+        userId: "player_123" as unknown as Id<"players">,
+        clerkId: "clerk_123",
+        userName: "Grandmaster Kasparov",
+        userEmail: "kasparov@chess.org",
+        category: "chess_game",
+        description: "Castling was permitted after rook move in turn 10.",
+        gameId: "game_blitz_999",
+        opponentUsername: "deep_blue",
+        attachments: [
+          {
+            storageId: "storage_abc" as unknown as Id<"_storage">,
+            fileName: "illegal_castle.png",
+            fileType: "image/png",
+            fileSize: 1048576,
+            uploadedAt: 1700000000000,
+          },
+        ],
+        status: "NEW",
+        emailStatus: "SENT",
+        createdAt: 1700000000000,
+        updatedAt: 1700000000000,
+      },
+    ],
+    page: 1,
+    pageSize: 10,
+    totalCount: 1,
+    totalPages: 1,
+    hasPrevious: false,
+    hasNext: false,
+    continueCursor: null,
+    isDone: true,
+  });
 
   mockAttachmentQuery.mockReset().mockReturnValue("https://convex.cloud/signed-storage-url");
 });

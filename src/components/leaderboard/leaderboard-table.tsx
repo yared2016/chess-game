@@ -1,9 +1,11 @@
 "use client";
 // src/components/leaderboard/leaderboard-table.tsx  [U4]
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -53,12 +55,45 @@ function winRateFraction(row: LeaderboardRow): number {
 }
 
 /** Pure: podium + modern dual-view list. The /dev/pages harness renders this with fixed rows. */
-export function LeaderboardBody({ rows }: { rows: LeaderboardRow[] }) {
-  const [searchQuery, setSearchQuery] = useState("");
+export function LeaderboardBody({
+  rows,
+  podiumRows,
+  totalCount,
+  searchValue,
+  onSearchChange,
+  page = 1,
+  totalPages,
+  hasPrevious,
+  hasNext,
+  onPrevious,
+  onNext,
+  isExternalPagination = false,
+}: {
+  rows: LeaderboardRow[];
+  podiumRows?: LeaderboardRow[];
+  totalCount?: number;
+  searchValue?: string;
+  onSearchChange?: (val: string) => void;
+  page?: number;
+  totalPages?: number;
+  hasPrevious?: boolean;
+  hasNext?: boolean;
+  onPrevious?: () => void;
+  onNext?: () => void;
+  isExternalPagination?: boolean;
+}) {
+  const [localSearch, setLocalSearch] = useState("");
+  const [localPage, setLocalPage] = useState(1);
   const { isAuthenticated } = useConvexAuth();
   const me = useQuery(api.players.me, isAuthenticated ? {} : "skip");
 
-  if (rows.length === 0) {
+  const searchQuery = searchValue !== undefined ? searchValue : localSearch;
+  const setSearchQuery = onSearchChange ?? ((v: string) => {
+    setLocalSearch(v);
+    setLocalPage(1);
+  });
+
+  if (rows.length === 0 && !searchQuery.trim()) {
     return (
       <div className="rounded-3xl border border-dashed border-border/80 bg-card/40 p-8 sm:p-12 text-center space-y-4">
         <div className="size-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto text-primary">
@@ -83,9 +118,23 @@ export function LeaderboardBody({ rows }: { rows: LeaderboardRow[] }) {
   }
 
   const queryClean = searchQuery.trim().toLowerCase();
-  const filteredRows = queryClean
-    ? rows.filter((r) => r.username.toLowerCase().includes(queryClean))
-    : rows;
+  const rawFiltered = isExternalPagination
+    ? rows
+    : queryClean
+      ? rows.filter((r) => r.username.toLowerCase().includes(queryClean))
+      : rows;
+
+  const effectiveTotalPages = isExternalPagination
+    ? Math.max(1, totalPages ?? 1)
+    : Math.max(1, Math.ceil(rawFiltered.length / 10));
+  const effectivePage = isExternalPagination
+    ? Math.min(page, effectiveTotalPages)
+    : Math.min(localPage, effectiveTotalPages);
+  const filteredRows = isExternalPagination
+    ? rawFiltered
+    : rawFiltered.slice((effectivePage - 1) * 10, effectivePage * 10);
+  const resolvedTotalCount = totalCount ?? rawFiltered.length;
+  const resolvedPodium = podiumRows ?? rows.slice(0, 3);
 
   const myRow = me
     ? rows.find(
@@ -106,11 +155,11 @@ export function LeaderboardBody({ rows }: { rows: LeaderboardRow[] }) {
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* 1. Grandmaster Podium (Top 3) — Visible when not searching */}
-      {!queryClean && rows.length >= 3 && (
+      {/* 1. Grandmaster Podium (Top 3) — Visible on page 1 when not searching */}
+      {!queryClean && effectivePage === 1 && resolvedPodium.length >= 3 && (
         <section aria-label="Podium">
           <Podium
-            entries={rows.slice(0, 3).map((row) => ({
+            entries={resolvedPodium.slice(0, 3).map((row) => ({
               rank: row.rank,
               name: row.username,
               rating: row.rating,
@@ -158,11 +207,11 @@ export function LeaderboardBody({ rows }: { rows: LeaderboardRow[] }) {
           <span className="text-xs text-muted-foreground font-medium">
             {queryClean ? (
               <span>
-                Found <strong className="text-foreground">{filteredRows.length}</strong> of {rows.length}
+                Found <strong className="text-foreground">{resolvedTotalCount}</strong> matches
               </span>
             ) : (
               <span>
-                Top <strong className="text-foreground">{rows.length}</strong> Players
+                Top <strong className="text-foreground">{resolvedTotalCount}</strong> Players
               </span>
             )}
           </span>
@@ -450,14 +499,54 @@ export function LeaderboardBody({ rows }: { rows: LeaderboardRow[] }) {
           </table>
         </div>
       )}
+
+      {filteredRows.length > 0 && (
+        <PaginationControls
+          page={effectivePage}
+          totalPages={effectiveTotalPages}
+          hasPrevious={isExternalPagination ? hasPrevious : effectivePage > 1}
+          hasNext={isExternalPagination ? hasNext : effectivePage < effectiveTotalPages}
+          onPrevious={() => {
+            if (isExternalPagination) {
+              onPrevious?.();
+            } else {
+              setLocalPage((p) => Math.max(1, p - 1));
+            }
+          }}
+          onNext={() => {
+            if (isExternalPagination) {
+              onNext?.();
+            } else {
+              setLocalPage((p) => Math.min(effectiveTotalPages, p + 1));
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
 
 function LeaderboardPool({ filter }: { filter: LeaderboardFilter }) {
-  const rows = useQuery(api.leaderboard.top, { filter, limit: LEADERBOARD_SIZE });
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  if (rows === undefined) {
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed === debouncedSearch) return;
+    const t = setTimeout(() => setDebouncedSearch(trimmed), 200);
+    return () => clearTimeout(t);
+  }, [searchQuery, debouncedSearch]);
+
+  const pagination = useCursorPagination(`${filter}:${debouncedSearch}`);
+  const rowsPage = useQuery(api.leaderboard.topPaginated, {
+    filter,
+    page: pagination.page,
+    pageSize: 10,
+    search: debouncedSearch || undefined,
+  });
+  const podiumRows = useQuery(api.leaderboard.top, { filter, limit: 3 });
+
+  if (rowsPage === undefined) {
     return (
       <div className="space-y-6" aria-busy>
         {/* Podium Skeleton: 3-column Olympic layout */}
@@ -483,7 +572,23 @@ function LeaderboardPool({ filter }: { filter: LeaderboardFilter }) {
     );
   }
 
-  return <LeaderboardBody rows={rows} />;
+  const pageMeta = pagination.bindResult(rowsPage);
+  return (
+    <LeaderboardBody
+      rows={rowsPage.items}
+      podiumRows={podiumRows}
+      totalCount={rowsPage.totalCount}
+      searchValue={searchQuery}
+      onSearchChange={setSearchQuery}
+      page={pageMeta.page}
+      totalPages={pageMeta.totalPages}
+      hasPrevious={pageMeta.hasPrevious}
+      hasNext={pageMeta.hasNext}
+      onPrevious={pageMeta.onPrevious}
+      onNext={pageMeta.onNext}
+      isExternalPagination={true}
+    />
+  );
 }
 
 export function LeaderboardTable() {

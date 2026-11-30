@@ -39,6 +39,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/ui";
 import { toast } from "sonner";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 function formatFullTime(timestamp: number): string {
   const date = new Date(timestamp);
@@ -139,11 +141,24 @@ export function NotificationsView() {
   const [filter, setFilter] = useState<"all" | "unread" | "challenges" | "wallet" | "social">("all");
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
 
-  // Queries
-  const notifications = useQuery(
-    (api as any).notifications?.getMyNotifications,
-    isAuthenticated ? {} : "skip"
+  const backendFilter =
+    filter === "wallet" ? "finance" : filter;
+  const pagination = useCursorPagination(backendFilter);
+
+  // Queries (server-paginated, max 10 per page)
+  const notificationsPage = useQuery(
+    (api as any).notifications?.getMyNotificationsPaginated,
+    isAuthenticated
+      ? {
+          filter: backendFilter,
+          cursor: pagination.cursor,
+          page: pagination.page,
+          pageSize: 10,
+        }
+      : "skip"
   );
+  const notifications = notificationsPage?.items;
+  const pageMeta = pagination.bindResult(notificationsPage);
   const unreadCount =
     useQuery(
       (api as any).notifications?.getUnreadCount,
@@ -156,29 +171,8 @@ export function NotificationsView() {
   const clearAllNotifications = useMutation((api as any).notifications?.clearAll);
   const deleteNotification = useMutation((api as any).notifications?.deleteNotification);
 
-  // Filtered notifications
-  const filteredNotifications = useMemo(() => {
-    if (!notifications) return [];
-    switch (filter) {
-      case "unread":
-        return notifications.filter((n: any) => !n.read);
-      case "challenges":
-        return notifications.filter((n: any) =>
-          n.type?.startsWith("challenge_") || n.type === "rematch"
-        );
-      case "wallet":
-        return notifications.filter(
-          (n: any) =>
-            n.type?.startsWith("deposit_") ||
-            n.type?.startsWith("withdrawal_") ||
-            n.type?.startsWith("chapa_")
-        );
-      case "social":
-        return notifications.filter((n: any) => n.type?.startsWith("friend_"));
-      default:
-        return notifications;
-    }
-  }, [notifications, filter]);
+  // Server already returns filtered page (<= 10 rows)
+  const filteredNotifications = notifications ?? [];
 
   const challengesCount = useMemo(
     () =>
@@ -430,7 +424,7 @@ export function NotificationsView() {
             <div key={i} className="h-24 rounded-2xl bg-card/60 animate-pulse border border-border/60" />
           ))}
         </div>
-      ) : notifications.length === 0 ? (
+      ) : filteredNotifications.length === 0 && filter === "all" ? (
         <div className="rounded-3xl border border-dashed border-border/90 bg-card/40 p-12 text-center space-y-4">
           <div className="size-16 mx-auto rounded-3xl bg-primary/10 flex items-center justify-center text-primary">
             <Bell className="size-8 opacity-70" />
@@ -542,6 +536,7 @@ export function NotificationsView() {
               </div>
             );
           })}
+          <PaginationControls {...pageMeta} />
         </div>
       )}
     </div>

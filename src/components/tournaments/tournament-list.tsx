@@ -18,22 +18,53 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { cn } from "@/lib/ui";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 export function TournamentList() {
+  const [viewMode, setViewMode] = useState<"listings" | "history">("listings");
   const [filter, setFilter] = useState<"all" | "active" | "upcoming" | "completed">("all");
   const [isGenerating, setIsGenerating] = useState(false);
 
-  const tournaments = useQuery(api.tournaments.listTournaments, {
-    status: filter === "all" ? undefined : filter,
-  });
+  const listingsPagination = useCursorPagination(`tournaments:${filter}`);
+  const historyPagination = useCursorPagination("my-tournament-history");
+
+  const tournamentsPage = useQuery(
+    api.tournaments.listTournamentsPaginated,
+    viewMode === "listings"
+      ? {
+          status: filter === "all" ? undefined : filter,
+          page: listingsPagination.page,
+          pageSize: 10,
+        }
+      : "skip",
+  );
+  const myHistoryPage = useQuery(
+    api.tournaments.myTournamentHistoryPaginated,
+    viewMode === "history"
+      ? {
+          page: historyPagination.page,
+          pageSize: 10,
+        }
+      : "skip",
+  );
+  const tournaments = tournamentsPage?.items;
+  const listingsMeta = listingsPagination.bindResult(tournamentsPage);
+  const historyMeta = historyPagination.bindResult(myHistoryPage);
   const seedMutation = useMutation(api.tournaments.seedTournaments);
 
   // Auto seed if empty
   useEffect(() => {
-    if (tournaments && tournaments.length === 0 && filter === "all") {
+    if (
+      viewMode === "listings" &&
+      tournaments &&
+      tournaments.length === 0 &&
+      tournamentsPage?.totalCount === 0 &&
+      filter === "all"
+    ) {
       seedMutation({}).catch(console.error);
     }
-  }, [tournaments, filter, seedMutation]);
+  }, [viewMode, tournaments, tournamentsPage?.totalCount, filter, seedMutation]);
 
   const handleGenerateTournaments = async () => {
     setIsGenerating(true);
@@ -67,6 +98,34 @@ export function TournamentList() {
 
         {/* Action & Filter Controls */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
+          {/* Listings vs My History Switch */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-muted/40 border border-border/60 w-full sm:w-auto sm:flex sm:items-center">
+            <button
+              type="button"
+              onClick={() => setViewMode("listings")}
+              className={cn(
+                "px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer text-center",
+                viewMode === "listings"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Listings
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("history")}
+              className={cn(
+                "px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer text-center",
+                viewMode === "history"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              My History
+            </button>
+          </div>
+
           {/* Quick Generator Button */}
           <Button
             size="sm"
@@ -79,28 +138,109 @@ export function TournamentList() {
           </Button>
 
           {/* Filter Tabs: Responsive 4-Column Grid on Mobile (Zero Horizontal Scrolling) & Flex on Desktop */}
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-muted/40 border border-border/60 w-full sm:w-auto sm:flex sm:items-center">
-            {(["all", "active", "upcoming", "completed"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFilter(tab)}
-                className={cn(
-                  "px-2 sm:px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition-all cursor-pointer text-center",
-                  filter === tab
-                    ? "bg-primary text-primary-foreground shadow-xs font-bold"
-                    : "text-muted-foreground hover:text-foreground active:scale-[0.98]",
-                )}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
+          {viewMode === "listings" && (
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-muted/40 border border-border/60 w-full sm:w-auto sm:flex sm:items-center">
+              {(["all", "active", "upcoming", "completed"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setFilter(tab)}
+                  className={cn(
+                    "px-2 sm:px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition-all cursor-pointer text-center",
+                    filter === tab
+                      ? "bg-primary text-primary-foreground shadow-xs font-bold"
+                      : "text-muted-foreground hover:text-foreground active:scale-[0.98]",
+                  )}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Tournaments Grid */}
-      {tournaments === undefined ? (
+      {/* Tournament History Tab */}
+      {viewMode === "history" ? (
+        myHistoryPage === undefined ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-44 rounded-2xl bg-card/50 border border-border/50 animate-pulse" />
+            ))}
+          </div>
+        ) : myHistoryPage.items.length === 0 ? (
+          <div className="rounded-2xl sm:rounded-3xl border border-dashed border-border/80 p-8 sm:p-12 text-center space-y-3 bg-card/40">
+            <Trophy className="size-10 text-muted-foreground mx-auto opacity-50" />
+            <h3 className="text-base font-bold text-foreground">No Tournament History Yet</h3>
+            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+              Join any active or upcoming tournament arena to track your scores, streaks, and results here.
+            </p>
+            <Button
+              size="sm"
+              onClick={() => setViewMode("listings")}
+              className="rounded-xl mt-2 font-bold cursor-pointer"
+            >
+              Browse Tournaments
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+              {myHistoryPage.items.map((h) => (
+                <div
+                  key={String(h.participationId)}
+                  className="flex flex-col justify-between rounded-2xl sm:rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm hover:border-primary/40 transition-all"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider",
+                          h.status === "active"
+                            ? "bg-amber-500/15 text-amber-500 border border-amber-500/30"
+                            : h.status === "upcoming"
+                            ? "bg-blue-500/15 text-blue-500 border border-blue-500/30"
+                            : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {h.status}
+                      </span>
+                      <span className="text-xs font-bold text-muted-foreground flex items-center gap-1">
+                        <Clock className="size-3.5" />
+                        {h.timeControlKey}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-black text-foreground tracking-tight">{h.title}</h3>
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted/40 p-2.5 text-center text-xs">
+                      <div>
+                        <span className="block text-[10px] uppercase text-muted-foreground">Score</span>
+                        <span className="font-black text-primary">{h.score} pts</span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] uppercase text-muted-foreground">Record</span>
+                        <span className="font-mono font-bold text-foreground">
+                          {h.wins}W-{h.draws}D-{h.losses}L
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] uppercase text-muted-foreground">Games</span>
+                        <span className="font-mono font-bold text-foreground">{h.gamesPlayed}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <Link href={`/tournaments/${h.tournamentId}`} className="block mt-4">
+                    <Button variant="secondary" className="w-full rounded-xl text-xs font-bold gap-1.5">
+                      <span>View Arena</span>
+                      <ArrowRight className="size-3.5" />
+                    </Button>
+                  </Link>
+                </div>
+              ))}
+            </div>
+            <PaginationControls {...historyMeta} />
+          </div>
+        )
+      ) : tournaments === undefined ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-52 rounded-2xl bg-card/50 border border-border/50 animate-pulse" />
@@ -128,7 +268,8 @@ export function TournamentList() {
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {tournaments.map((t) => {
             const isActive = t.status === "active";
             const isUpcoming = t.status === "upcoming";
@@ -203,6 +344,8 @@ export function TournamentList() {
               </div>
             );
           })}
+          </div>
+          <PaginationControls {...listingsMeta} />
         </div>
       )}
     </div>

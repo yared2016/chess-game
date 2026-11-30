@@ -36,6 +36,20 @@ vi.mock("convex/react", () => ({
     if (args === "skip" || queryKey === "skip") return undefined;
     try {
       const name = getFunctionName(queryKey);
+      if (name === "discovery:searchPlayersPaginated") {
+        const items = state.searchResults;
+        return {
+          items,
+          page: 1,
+          pageSize: 10,
+          totalCount: items.length,
+          totalPages: Math.max(1, Math.ceil(items.length / 10)),
+          hasPrevious: false,
+          hasNext: false,
+          continueCursor: null,
+          isDone: true,
+        };
+      }
       if (name === "discovery:searchPlayers") return state.searchResults;
     } catch {}
     return null;

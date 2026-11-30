@@ -25,10 +25,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { formatEtb } from "@/lib/payments/money";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 export function AdminFinanceTab() {
+  const [reconKind, setReconKind] = useState<"deposits" | "withdrawals">("deposits");
+  const reconPagination = useCursorPagination(reconKind);
   const overview = useQuery(api.admin.finance.financialOverview, {});
-  const reconciliation = useQuery(api.admin.finance.financialReconciliation, { limit: 40 });
+  const reconciliationPage = useQuery(api.admin.finance.financialReconciliationPaginated, {
+    kind: reconKind,
+    cursor: reconPagination.cursor,
+    page: reconPagination.page,
+    pageSize: 10,
+  });
+  const reconMeta = reconPagination.bindResult(reconciliationPage);
 
   const freezeWallet = useMutation(api.admin.finance.freezeWallet);
   const unfreezeWallet = useMutation(api.admin.finance.unfreezeWallet);
@@ -181,7 +191,7 @@ export function AdminFinanceTab() {
 
       {/* Reconciliation Table */}
       <div className="rounded-3xl border border-border bg-card overflow-hidden shadow-sm">
-        <div className="p-4 sm:p-5 border-b border-border/60 bg-muted/20 flex items-center justify-between">
+        <div className="p-4 sm:p-5 border-b border-border/60 bg-muted/20 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <History className="size-4.5 text-emerald-500" />
             <div>
@@ -193,9 +203,33 @@ export function AdminFinanceTab() {
               </p>
             </div>
           </div>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-background/70 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setReconKind("deposits")}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                reconKind === "deposits"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Deposits
+            </button>
+            <button
+              type="button"
+              onClick={() => setReconKind("withdrawals")}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                reconKind === "withdrawals"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Withdrawals
+            </button>
+          </div>
         </div>
 
-        <div className="overflow-x-auto max-h-[420px]">
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground uppercase text-[10px]">
               <tr>
@@ -208,32 +242,49 @@ export function AdminFinanceTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60 font-mono">
-              {reconciliation?.deposits.map((d: any) => (
-                <tr key={d.id} className="hover:bg-muted/30">
-                  <td className="p-3.5 text-foreground font-bold">{d.ref}</td>
-                  <td className="p-3.5 text-muted-foreground">{d.providerRef || "—"}</td>
-                  <td className="p-3.5 text-emerald-500 font-bold">{d.creditEtb.toFixed(2)} ETB</td>
-                  <td className="p-3.5 text-muted-foreground">{d.feeEtb.toFixed(2)} ETB</td>
-                  <td className="p-3.5">
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-bold ${
-                        d.status === "credited"
-                          ? "bg-emerald-500/15 text-emerald-500"
-                          : d.status === "failed"
-                          ? "bg-destructive/15 text-destructive"
-                          : "bg-amber-500/15 text-amber-500"
-                      }`}
-                    >
-                      {d.status}
-                    </span>
-                  </td>
-                  <td className="p-3.5 text-muted-foreground font-sans text-[11px]">
-                    {new Date(d.createdAt).toLocaleDateString()}
+              {!reconciliationPage ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-muted-foreground font-sans">
+                    Loading reconciliation entries...
                   </td>
                 </tr>
-              ))}
+              ) : reconciliationPage.items.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-muted-foreground font-sans">
+                    No {reconKind} reconciliation entries found.
+                  </td>
+                </tr>
+              ) : (
+                reconciliationPage.items.map((d: any) => (
+                  <tr key={d.id} className="hover:bg-muted/30">
+                    <td className="p-3.5 text-foreground font-bold">{d.ref}</td>
+                    <td className="p-3.5 text-muted-foreground">{d.providerRef || "—"}</td>
+                    <td className="p-3.5 text-emerald-500 font-bold">{d.creditEtb.toFixed(2)} ETB</td>
+                    <td className="p-3.5 text-muted-foreground">{d.feeEtb.toFixed(2)} ETB</td>
+                    <td className="p-3.5">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-bold ${
+                          d.status === "credited" || d.status === "completed"
+                            ? "bg-emerald-500/15 text-emerald-500"
+                            : d.status === "failed" || d.status === "reversed"
+                            ? "bg-destructive/15 text-destructive"
+                            : "bg-amber-500/15 text-amber-500"
+                        }`}
+                      >
+                        {d.status}
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-muted-foreground font-sans text-[11px]">
+                      {new Date(d.createdAt).toLocaleDateString()}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 pb-3 border-t border-border/50">
+          <PaginationControls {...reconMeta} />
         </div>
       </div>
     </div>

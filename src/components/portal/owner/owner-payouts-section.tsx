@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatSantimsToEtb, formatEtb, formatDateTime, describeError } from "../format";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 interface OwnerPayoutRow {
   _id: string;
@@ -35,10 +37,21 @@ interface UnifiedTxRow {
 }
 
 export function OwnerPayoutsSection() {
-  const gov = useQuery(api.staff.getGovernanceOverview, {});
-  const txs = useQuery(api.admin.getUnifiedTransactions, { limit: 60 }) as
-    | UnifiedTxRow[]
-    | undefined;
+  const payoutsPagination = useCursorPagination("owner-payouts");
+  const txPagination = useCursorPagination("owner-ledger-stream");
+  const payoutsPage = useQuery(api.staff.listOwnerPayoutsPaginated, {
+    cursor: payoutsPagination.cursor,
+    page: payoutsPagination.page,
+    pageSize: 10,
+  });
+  const txPage = useQuery(api.admin.getUnifiedTransactionsPaginated, {
+    page: txPagination.page,
+    pageSize: 10,
+  });
+  const payouts = payoutsPage?.items as OwnerPayoutRow[] | undefined;
+  const txs = txPage?.items as UnifiedTxRow[] | undefined;
+  const payoutsMeta = payoutsPagination.bindResult(payoutsPage);
+  const txMeta = txPagination.bindResult(txPage);
 
   const executePayout = useMutation(api.financial.ownerPayouts.executeOwnerPayoutCanonical);
   const cancelPayout = useMutation(api.financial.ownerPayouts.cancelOwnerPayoutCanonical);
@@ -101,7 +114,7 @@ export function OwnerPayoutsSection() {
             </p>
           </div>
           <span className="text-xs font-mono text-muted-foreground">
-            {gov?.ownerPayouts.length ?? 0} requests
+            {payoutsPage?.totalCount ?? 0} requests
           </span>
         </div>
 
@@ -118,20 +131,20 @@ export function OwnerPayoutsSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {!gov ? (
+              {!payouts ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     Loading owner payouts…
                   </td>
                 </tr>
-              ) : gov.ownerPayouts.length === 0 ? (
+              ) : payouts.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     No owner payouts requested yet.
                   </td>
                 </tr>
               ) : (
-                gov.ownerPayouts.map((p) => (
+                payouts.map((p) => (
                   <tr key={String(p._id)} className="hover:bg-muted/20">
                     <td className="px-4 py-3">
                       <p className="font-mono font-semibold">{p.payoutId}</p>
@@ -185,6 +198,9 @@ export function OwnerPayoutsSection() {
             </tbody>
           </table>
         </div>
+        <div className="px-4 pb-3 border-t border-border/50">
+          <PaginationControls {...payoutsMeta} />
+        </div>
       </div>
 
       <div className="rounded-xl border border-border bg-card overflow-hidden">
@@ -193,7 +209,9 @@ export function OwnerPayoutsSection() {
             <Receipt className="size-4 text-primary" />
             <h3 className="text-sm font-bold">Platform Financial Ledger Stream</h3>
           </div>
-          <span className="text-xs font-mono text-muted-foreground">{txs?.length ?? 0} entries</span>
+          <span className="text-xs font-mono text-muted-foreground">
+            {txPage?.totalCount ?? txs?.length ?? 0} entries
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -245,6 +263,9 @@ export function OwnerPayoutsSection() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 pb-3 border-t border-border/50">
+          <PaginationControls {...txMeta} />
         </div>
       </div>
 

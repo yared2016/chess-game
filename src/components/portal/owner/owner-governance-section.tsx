@@ -11,9 +11,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { formatDateTime, describeError } from "../format";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 export function OwnerGovernanceSection() {
   const gov = useQuery(api.staff.getGovernanceOverview, {});
+  const auditPagination = useCursorPagination("owner-audit-logs");
+  const auditPage = useQuery(api.staff.listAuditLogsPaginated, {
+    cursor: auditPagination.cursor,
+    page: auditPagination.page,
+    pageSize: 10,
+  });
+  const auditLogs = auditPage?.items ?? [];
+  const auditMeta = auditPagination.bindResult(auditPage);
   const updateGov = useMutation(api.staff.updateSystemGovernance);
 
   const [maintenanceDraft, setMaintenanceDraft] = useState<boolean | null>(null);
@@ -121,7 +131,7 @@ export function OwnerGovernanceSection() {
             <h3 className="text-sm font-bold">Immutable Governance Audit Log</h3>
           </div>
           <span className="text-xs font-mono text-muted-foreground">
-            {gov?.auditLogs.length ?? 0} records
+            {auditPage?.totalCount ?? auditLogs.length} records
           </span>
         </div>
 
@@ -136,14 +146,20 @@ export function OwnerGovernanceSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {!gov?.auditLogs.length ? (
+              {!auditPage ? (
+                <tr>
+                  <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
+                    Loading governance audit logs…
+                  </td>
+                </tr>
+              ) : auditLogs.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
                     No governance audit logs yet.
                   </td>
                 </tr>
               ) : (
-                gov.auditLogs.map((log) => (
+                auditLogs.map((log) => (
                   <tr key={String(log._id)}>
                     <td className="px-4 py-2.5 font-mono font-medium">{log.action}</td>
                     <td className="px-4 py-2.5 font-mono text-muted-foreground">
@@ -160,6 +176,9 @@ export function OwnerGovernanceSection() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 pb-3 border-t border-border/50">
+          <PaginationControls {...auditMeta} />
         </div>
       </div>
     </div>

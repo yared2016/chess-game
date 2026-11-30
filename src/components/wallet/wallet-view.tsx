@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useQuery, useMutation, useConvexAuth } from "convex/react";
+import { useQuery, useMutation, useConvexAuth, useConvex } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import { toast } from "sonner";
 import {
   ArrowDownLeft,
@@ -162,23 +164,38 @@ export function WalletView() {
   );
 
   // Table State
+  const convex = useConvex();
   const [tableTab, setTableTab] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedTx, setSelectedTx] = useState<TransactionDetail | null>(null);
   const [copiedRefId, setCopiedRefId] = useState<string | null>(null);
 
-  const transactions = useQuery(
-    api.financial.analytics.getTransactions,
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed === debouncedSearch) return;
+    const t = setTimeout(() => setDebouncedSearch(trimmed), 200);
+    return () => clearTimeout(t);
+  }, [searchQuery, debouncedSearch]);
+
+  const txFilterKey = `${tableTab}:${debouncedSearch}:${datePreset}:${customStart}:${customEnd}`;
+  const txPagination = useCursorPagination(txFilterKey);
+
+  const transactionsPage = useQuery(
+    api.financial.analytics.getTransactionsPaginated,
     isAuthenticated
       ? {
           type: tableTab,
-          search: searchQuery,
+          search: debouncedSearch,
           startTimestamp: dateRange.start > 0 ? dateRange.start : undefined,
           endTimestamp: dateRange.end,
-          limit: 100,
+          page: txPagination.page,
+          pageSize: 10,
         }
       : "skip"
   );
+  const transactions = transactionsPage?.items;
+  const txPageMeta = txPagination.bindResult(transactionsPage);
 
   const ensureWallet = useMutation(api.wallets.ensureWallet);
   const [isDepositModalOpen, setIsDepositModalOpen] = useState(false);
@@ -246,25 +263,36 @@ export function WalletView() {
     chartData: [],
   };
 
-  const handleExportCsv = () => {
-    if (!transactions || transactions.length === 0) {
-      toast.error("No transactions to export for the selected period.");
-      return;
+  const handleExportCsv = async () => {
+    try {
+      const exportRows = await convex.query(api.financial.analytics.getTransactions, {
+        type: tableTab,
+        search: debouncedSearch,
+        startTimestamp: dateRange.start > 0 ? dateRange.start : undefined,
+        endTimestamp: dateRange.end,
+        limit: 1000,
+      });
+      if (!exportRows || exportRows.length === 0) {
+        toast.error("No transactions to export for the selected period.");
+        return;
+      }
+      exportTransactionsToCsv(
+        exportRows.map((t: any) => ({
+          timestamp: t.timestamp,
+          type: t.type,
+          amountEtb: t.amountEtb,
+          feeEtb: t.feeEtb,
+          netEtb: t.netEtb,
+          status: t.status,
+          method: t.method,
+          reference: t.reference,
+          description: t.description,
+        }))
+      );
+      toast.success("Transactions exported to CSV!");
+    } catch {
+      toast.error("Could not export transactions right now.");
     }
-    exportTransactionsToCsv(
-      transactions.map((t: any) => ({
-        timestamp: t.timestamp,
-        type: t.type,
-        amountEtb: t.amountEtb,
-        feeEtb: t.feeEtb,
-        netEtb: t.netEtb,
-        status: t.status,
-        method: t.method,
-        reference: t.reference,
-        description: t.description,
-      }))
-    );
-    toast.success("Transactions exported to CSV!");
   };
 
   const copyRefToClipboard = (ref: string, e: React.MouseEvent) => {
@@ -799,7 +827,7 @@ export function WalletView() {
               Transaction History
             </h2>
             <span className="rounded-full bg-muted/60 px-2 py-0.5 text-[10px] font-mono font-semibold text-muted-foreground">
-              {transactions?.length ?? 0}
+              {transactionsPage?.totalCount ?? transactions?.length ?? 0}
             </span>
           </div>
 
@@ -1068,6 +1096,7 @@ export function WalletView() {
             </tbody>
           </table>
         </div>
+        <PaginationControls {...txPageMeta} />
       </div>
 
       {/* =========================================================
