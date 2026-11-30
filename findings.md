@@ -79,6 +79,27 @@ All optimizations strictly preserve verbatim:
 3. Verify.et & Chapa HMAC/webhook secret validation, Withdrawal Policy A (`>= 100 ETB` ordinary min, account closure exception), Policy B (`>= 3` legitimate completed games for first-time withdrawers), `OD-03` (`> 2,000 ETB` manual review), `OD-04` (`cbe_birr` disabled), `OD-11`/`OD-12` tariff quarantines, Net Withdrawal Guarantee, `OD-01`/`OD-02`/`OD-13` solvency & owner payout locks.
 4. `StaffAccounts` vs `players` isolation (Admin/Owner never create/become players; scoped RBAC via `requireOwner` / `requireAdmin` / `requireAdminPermission`), Clerk authentication & protected route enforcement, Chess.js authoritative ply replay.
 
+### Post-Overhaul Verification Results (Commit `075b492`, Live `https://abaychess.com` + Production `next build`)
+
+- **Top JS Chunks (`.next/static/chunks/`):** Largest single JS chunk reduced from **1,489.90 KB** to **859.43 KB** (`14m1ndn01xhjq.js`, followed by `654.17 KB`, `343.98 KB`, `313.98 KB`), CSS `280.89 KB`, and unreferenced **`public/backdrops/park-8k.jpg` (48.78 MB)** removed from deployment bundle.
+- **Test & Typecheck Gate:** `npx tsc --noEmit` (`0` errors), `npx convex codegen` (`0`), `npx vitest run` (**93/93 test files passed, 971/971 tests passed**), `pnpm run build` (`0` errors, all 32 static pages + dynamic/API routes built cleanly).
+- **Live Edge Telemetry (`https://abaychess.com`, deployment `8159915583` -> Convex `qualified-greyhound-151.convex.cloud`):**
+  - **Top Navigation Bar:** `fixedTopDivsDuringNav: []` (global top progress bar completely eliminated).
+  - **`/` -> `/leaderboard` Client Navigation:** `3,160 ms` live / `5,256 ms` under local SwiftShader initial WebGL pass (no stuck gate); synchronous click-to-frame paint latency on `/leaderboard` pagination button **`46 ms`** (well within `<= 200 ms` INP budget).
+  - **`/leaderboard` Desktop (warm live):** `ttfbMs: 351`, `domInteractiveMs: 722`, `fcpMs: 756`, `lcpMs: 756`, `cls: 0`, `overflowX: false`, `consoleErrors: 0`. Mobile (`390x844` live): `wallMs: 1962`, `fcpMs: 696`, `lcpMs: 696`, `cls: 0`, `overflowX: false`, `consoleErrors: 0`.
+  - **Local Prod (`localhost:3099`, network-jitter isolated):** `/leaderboard` desktop `fcpMs: 504`, `lcpMs: 504`, `cls: 0`; mobile `fcpMs: 232`, `lcpMs: 232`, `cls: 0`; `/` mobile `fcpMs: 1436`, `lcpMs: 1436`, `cls: 0`.
+  - **`/legal` Desktop:** Cold live `wallMs: 2453`, `lcpMs: 856`, `cls: 0.0021` (down from **11,186 ms** baseline); warm live **`wallMs: 1333`, `fcpMs: 508`, `lcpMs: 508`, `load: 517`, `consoleErrors: 0`**.
+  - **Pagination Live Proof (`/leaderboard`):** Page 1 rendered `10` rows (`#1 testing`, `Previous` disabled, `"Previous 1/3 Next"`), clicking `Next` updated to Page 2 (`10` rows starting `#11 abita`, `"Previous 2/3 Next"`, `Previous` enabled), switching filter to `vs AI` reset automatically to `"Previous 1/3 Next"` (`10` rows).
+  - **Auth/Protected Route Check (`/play`):** Clean immediate Clerk redirect (`1267 ms`, `0` uncaught errors).
+  - *(Note: On high-RTT mobile/desktop connections to US Edge, initial `/` JS chunk delivery exhibited 8–19s TCP/CDN latency variability while 3D showcase WebGL compiled on desktop; `/` mobile local `LCP` measured `1436 ms` cleanly.)*
+
+### Residual Non-Blocking Notes & Recommendations
+- `stats.landing` (`convex/stats.ts:21-41`) and `games.refreshSpectatorCounts` cron (`convex/games.ts:1059-1094`) were left untouched in behavior as non-pagination subsystems to keep Phase 7 surface invariants intact, and `NotificationsMenu` badge unread count still uses `notifications.getUnreadCount` (`by_userId_and_read` indexed).
+- Pre-existing ESLint `@typescript-eslint/no-explicit-any` / `no-unused-vars` / `react-hooks` warnings/errors in legacy UI files (`friends-hub.tsx`, `wallet-view.tsx`, `game-shell-view.tsx`) were preserved untouched where unrelated; all newly authored files (`convex/lib/pagination.ts`, `use-cursor-pagination.ts`, `pagination-controls.tsx`, and new tests) pass `eslint` with zero errors.
+- Live Convex dashboard noted Free plan usage ceiling warning on `yaredusk` team; keeping the newly indexed queries + `<= 10`/page pagination deployed substantially lowers document read bandwidth per user session.
+
+---
+
 *(Note: Never modify financial formulas, fee schedules, escrow payouts, eligibility rules, or auth enforcement rules — only optimize index usage, query boundedness, pagination, and frontend rendering around them.)*
 
 ---

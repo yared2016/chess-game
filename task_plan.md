@@ -1,8 +1,11 @@
-# Abay Chess — Ultimate Master Engineering Overhaul Plan (2026-11-29)
+# Abay Chess — Ultimate Master Engineering Overhaul Plan (2026-11-30)
 
-> **Status:** IN PROGRESS (Phase 1 Complete -> Executing Stages cleanly)  
+> **Status:** COMPLETED & DEPLOYED TO PRODUCTION  
 > **Rollback Tag:** `pre-overhaul-baseline` (`9c8d11a`)  
+> **Implementation Commits:** `907ae53` (Audit Docs) · `b2903a5` (Nav/Loading Bar) · `1a6e279` (Convex Indexes & Queries) · `4346b33` (Global Pagination) · `075b492` (Bundle Code-Splitting & Asset Cleanup)  
 > **Target Domain:** `https://abaychess.com`  
+> **Convex Production:** `https://qualified-greyhound-151.convex.cloud`  
+> **Vercel Deployment:** `8159915583` (`state: success`)  
 > **Companion Docs:** [`findings.md`](./findings.md) · [`progress.md`](./progress.md)
 
 ---
@@ -15,7 +18,7 @@
 - Create git rollback tag `pre-overhaul-baseline` (`9c8d11a`).
 - Update `findings.md`, `task_plan.md`, and `progress.md`.
 
-### Stage 2: Phases 3 & 4 — Remove Top Progress Bar & Fix Navigation Delays/Freezing
+### Stage 2: Phases 3 & 4 — Remove Top Progress Bar & Fix Navigation Delays/Freezing [DONE — `b2903a5`]
 **Files:**
 - Remove mount in `src/app/layout.tsx` (`<NavigationProgress />`) and retire `src/components/providers/navigation-progress.tsx`.
 - Parallelize `ProfileCompletionGate` (`src/components/auth/profile-completion-gate.tsx`) & `usePlayerSync` (`src/hooks/use-player-sync.ts`) subscriptions so `players.me` shares the already-active cache key with `SiteHeader`/`AuthNavLinks` instead of chaining a 2-step sequential waterfall.
@@ -26,7 +29,7 @@
 - Bound `NotificationsMenu` header query to lightweight `limit: 10` preview and eliminate `RecentGameRowLive` N+1 (`20` extra `api.games.get` calls on profile load!).
 - **Gate:** Vitest (`staff-separation`, `auth-nav`, `profile-completion-gate`, `play-layout`) + typecheck + navigation timing & zero-progress-bar verification in Edge.
 
-### Stage 3: Phase 5 — Convex Indexes, N+1 Elimination, and Query Optimization
+### Stage 3: Phase 5 — Convex Indexes, N+1 Elimination, and Query Optimization [DONE — `1a6e279`]
 **Files:**
 - `convex/schema.ts`: Add missing indexes safely (`search_username` / compound `deposits.by_status_and_createdAt`, `withdrawals.by_status_and_createdAt`, `financialLedger.by_userId_and_entryType_and_createdAt`, `notifications.by_userId_and_createdAt`, `feedback.by_userId_and_createdAt`, `withdrawalRequests.by_playerId_and_status`, etc. — additive indexes only, zero destructive schema changes).
 - `convex/discovery.ts`, `convex/challenges.ts`, `convex/players.ts`, `convex/deposits.ts`, `convex/withdrawals.ts`, `convex/feedback.ts`, `convex/financial/eligibility.ts`, `convex/financial/analytics.ts`, `convex/admin.ts`, `convex/tournaments.ts`, `convex/stats.ts`:
@@ -37,7 +40,7 @@
   - Keep ALL existing legacy query signatures returning arrays intact so existing callers & tests remain 100% compatible.
 - **Gate:** Full Convex test suite (`convex/__tests__/*`) passing cleanly + `npx convex codegen` / deploy check.
 
-### Stage 4: Phase 2 — Global Reusable Pagination (`<= 10` Records Per Page)
+### Stage 4: Phase 2 — Global Reusable Pagination (`<= 10` Records Per Page) [DONE — `4346b33`]
 **Shared Infrastructure:**
 - Create `src/components/ui/pagination-controls.tsx` (`Previous  1 / N  Next`, disabled boundary states, hides on `<= 1` page or `0` items, mobile & desktop responsive in `"The Study"` design system).
 - Create shared hook `src/hooks/use-cursor-pagination.ts` (cursor stack `[null, ...]` or offset helper, auto-reset to page 1 on filter/search/sort key change).
@@ -59,12 +62,12 @@
 7. **Site Consistency Extras:** Leaderboard ranked list (10/page with "Jump to Me" jumping straight to the user's page!), Notifications (`/notifications`, 10/page), Friends/Requests (`/friends`, 10/page).
 - **Gate:** Vitest tests for Convex cursor pagination & UI pagination controls (`<= 10` items enforced, page reset on search/filter change, Prev/Next disable rules, hide on `<= 1` page).
 
-### Stage 5: Phases 6 & 7 — Frontend Bundle, React & Mobile Performance + Business Logic Preservation
+### Stage 5: Phases 6 & 7 — Frontend Bundle, React & Mobile Performance + Business Logic Preservation [DONE — `075b492`]
 - Verify dynamic code-splitting (`EarningsChart` / `GameReviewPanel` / `PositionAnalysisPanel` / modals / 3D chunks never loaded unless opened/needed).
 - Clean memoization/React Compiler hotspots, prevent scroll-to-top jumps when paginating cleanly, verify touch responsiveness & zero CLS on desktop & mobile (`375x812`).
 - Run complete regression pass on Chess, Stockfish, Auth, Financial Ledger, Deposits, Withdrawals, Tournaments, Puzzles, Admin/Owner permissions.
 
-### Stage 6: Phases 8, 9 & 10 — End-to-End Verification, Convex Sync, Build, GitHub Push, Vercel Deploy & Final Measurements
+### Stage 6: Phases 8, 9 & 10 — End-to-End Verification, Convex Sync, Build, GitHub Push, Vercel Deploy & Final Measurements [DONE]
 - Run ESLint checks on modified files, `npx tsc --noEmit`, full `pnpm test`, and `pnpm run build`.
 - Sync additive schema/query updates to Convex production (`npx convex deploy` if authenticated/applicable — verify!).
 - Commit staged milestones cleanly to GitHub `main`, trigger/verify Vercel production deploy on `https://abaychess.com`.

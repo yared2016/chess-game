@@ -1,16 +1,16 @@
-# Abay Chess — Engineering Overhaul Progress Tracker (2026-11-29)
+# Abay Chess — Engineering Overhaul Progress Tracker (2026-11-30)
 
 **Baseline Tag:** `pre-overhaul-baseline` (`9c8d11a`)  
-**Current Phase:** Phase 1 Complete -> Stage 2 (Navigation & Global Loading Bar Removal)  
+**Current Phase:** ALL PHASES COMPLETE (1–10) & Deployed to Production (`https://abaychess.com`)
 
 | Stage | Scope | Status | Verification Evidence |
 |---|---|---|---|
-| **Phase 1** | Complete Codebase Audit + Baseline Metrics + Rollback Tag | **DONE** | Audited 49 Convex tables, 64 `convex/` files, App Router + Proxy + Auth gates + all list views; captured live baseline (`/` FCP `4120ms`, nav `/`->`/leaderboard` `4893ms` under load / `859ms` idle, `hasProgressBarDuringNav: 1`, top JS chunk `1489.9 KB`); created `findings.md`, `task_plan.md`, `progress.md`, git tag `pre-overhaul-baseline`. |
-| **Stage 2 (Phases 3–4)** | Remove Global Top Bar & Fix Navigation Latency | **PENDING** | — |
-| **Stage 3 (Phase 5)** | Convex Schema Indexes & Backend Query/Subscription Optimization | **PENDING** | — |
-| **Stage 4 (Phase 2)** | Global Reusable `<= 10`/Page Pagination Across All 8+ Sections | **PENDING** | — |
-| **Stage 5 (Phases 6–7)** | Frontend Bundle/Render/Mobile Optimization & Logic Verification | **PENDING** | — |
-| **Stage 6 (Phases 8–10)** | Full Test Suite, Build, Live Deploy & Final Measurements | **PENDING** | — |
+| **Phase 1** | Complete Codebase Audit + Baseline Metrics + Rollback Tag | **DONE** (`907ae53`) | Audited 49 Convex tables, 64 `convex/` files, App Router + Proxy + Auth gates + all list views; captured live baseline (`/` FCP `4120ms`, nav `/`->`/leaderboard` `4893ms`, `/legal` `11186ms`, `hasProgressBarDuringNav: 1`, top JS chunk `1489.9 KB`); created `findings.md`, `task_plan.md`, `progress.md`, git tag `pre-overhaul-baseline`. |
+| **Stage 2 (Phases 3–4)** | Remove Global Top Bar & Fix Navigation Latency | **DONE** (`b2903a5`) | Removed `NavigationProgress` from `src/app/layout.tsx` & deleted `navigation-progress.tsx`; parallelized `ProfileCompletionGate` + deduped `usePlayerSync` / `resolvePortalPrincipal` / `getPortalSession`; replaced `window.location.href` with `router.push` in `HeroCtas`; bounded `NotificationsMenu` (`limit: 10`), gated `MobileAccountMenu`, added 450ms `Promise.race` fallback on `/profile/[username]`, deferred idle `preloadBoard3D`, split `PostFx` (`n8ao`). |
+| **Stage 3 (Phase 5)** | Convex Schema Indexes & Backend Query/Subscription Optimization | **DONE** (`1a6e279`) | Added 13 index entries across `convex/schema.ts` (25 deployed index additions to prod); created `convex/lib/pagination.ts`; eliminated `.filter()` table scans (`players`, `deposits`, `staff`, `feedback`, `eligibility`) & post-`.take()` filter bugs (`games`, `fairPlay`, `deposits`, `withdrawals`); batched N+1 lookups (`admin`, `games`, `deposits`, `withdrawals`); omitted heavy `pgn` from list payloads (`getGamePgn` on demand); added `*Paginated` queries. |
+| **Stage 4 (Phase 2)** | Global Reusable `<= 10`/Page Pagination Across All 8+ Sections | **DONE** (`4346b33`) | Created `src/hooks/use-cursor-pagination.ts` + `src/components/ui/pagination-controls.tsx` (`Previous 1 / N Next`); wired across all required sections + Admin/Owner/Leaderboard/Friends/Notifications/Feedback (20 UI components); verified `convex/__tests__/pagination.test.ts` (3/3) + `pagination-controls.test.tsx` (4/4). |
+| **Stage 5 (Phases 6–7)** | Frontend Bundle/Render/Mobile Optimization & Logic Verification | **DONE** (`075b492`) | Lazy-loaded `DepositModal`, `WithdrawModal`, `TransactionDetailModal`, `EarningsChart` in `wallet-view.tsx` (~95 KB saved & gated closed-modal queries), `ProfileOpenings` + `PlayerAchievements` in `profile-dashboard.tsx`, `GameResultDialog` in `game-shell-view.tsx` (32 KB); removed `prefetch={false}` on `/settings` & `/admin`<->`/owner`; removed unreferenced `public/backdrops/park-8k.jpg` (48.78 MB). |
+| **Stage 6 (Phases 8–10)** | Full Test Suite, Build, Live Deploy & Final Measurements | **DONE** | `tsc --noEmit`: `0` errors; Vitest: `93/93` files (`971/971` tests passed); `pnpm run build`: `0` errors (top JS chunk `859.43 KB` vs `1489.9 KB`); `npx convex deploy --yes` -> `qualified-greyhound-151.convex.cloud` (25 indexes + functions deployed); Vercel deploy `8159915583` succeeded (`075b492`); live `https://abaychess.com` verified (`fixedTopDivsDuringNav: []`, `/leaderboard` 10 rows/page, Next->`2/3`, filter reset->`1/3`, `frameMs: 46`, `/legal` `lcpMs: 508ms` warm, `/leaderboard` mobile `lcpMs: 232ms` local / `696ms` live, `overflowX: false`, `cls: 0`). |
 
 ---
 
