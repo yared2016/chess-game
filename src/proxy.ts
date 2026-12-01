@@ -2,6 +2,7 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { isFeatureEnabled } from "@/lib/feature-flags";
+import { SITE_URL } from "@/lib/seo";
 
 const isAdminSignInRoute = createRouteMatcher(["/admin/sign-in(.*)"]);
 const isOwnerSignInRoute = createRouteMatcher(["/owner/sign-in(.*)"]);
@@ -117,6 +118,14 @@ const clerkProxy = clerkMiddleware(async (auth, req) => {
 });
 
 export async function proxy(req: NextRequest, event: NextFetchEvent) {
+  const hostHeader = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  const hostname = hostHeader.split(":")[0]?.toLowerCase();
+  if (hostname === "www.abaychess.com") {
+    const destination = new URL(SITE_URL);
+    destination.pathname = `/${req.nextUrl.pathname.replace(/^\/+/, "")}`;
+    destination.search = req.nextUrl.search;
+    return NextResponse.redirect(destination, 308);
+  }
   if (isDisabledFeatureRequest(req)) {
     return withNoIndexHeader(NextResponse.next());
   }
