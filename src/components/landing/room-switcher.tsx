@@ -60,6 +60,7 @@ export function RoomSwitcher({ value, onChange, onPreview, className }: RoomSwit
   /** Warm the room's HDRI (and the 3D chunk) the moment a visitor shows intent. */
   const warm = useCallback((room: RoomId) => {
     if (useUiStore.getState().webglAvailable === false) return;
+    window.dispatchEvent(new Event("abay:hero-3d-intent"));
     const hdri = ROOMS[room].hdri;
     if (warmed.current.has(hdri)) return;
     warmed.current.add(hdri);

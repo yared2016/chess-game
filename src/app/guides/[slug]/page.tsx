@@ -9,7 +9,9 @@ import {
   buildArticleSchema,
   buildBreadcrumbSchema,
 } from "@/components/seo/json-ld";
-import { Display, MiniBoard, Section } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { MiniBoard } from "@/components/ui-kit/mini-board";
+import { Section } from "@/components/ui-kit/section";
 import { buttonVariants } from "@/components/ui/button";
 import { GUIDE_ARTICLES, getGuideBySlug } from "@/lib/guides";
 import { buildPublicMetadata } from "@/lib/seo";

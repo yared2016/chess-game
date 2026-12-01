@@ -37,10 +37,11 @@ export function BrandLogo({
         {/* Emblem: visible at all screen sizes, perfect responsive anchor */}
         <div className="relative flex size-8 sm:size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-amber-500/20 bg-black/40 shadow-xs ring-1 ring-white/5 transition-transform duration-200 group-hover:scale-105">
           <Image
-            src="/images/brand/abay-chess-emblem.png"
+            src="/images/brand/abay-chess-emblem-96.png"
             alt="Abay Chess"
             width={36}
             height={36}
+            unoptimized
             priority={priority}
             className={cn("size-full object-cover", imageClassName)}
           />
@@ -73,10 +74,11 @@ export function BrandLogo({
         style={{ width: dim, height: dim }}
       >
         <Image
-          src="/images/brand/abay-chess-emblem.png"
+          src="/images/brand/abay-chess-emblem-96.png"
           alt="Abay Chess"
           width={dim}
           height={dim}
+          unoptimized
           priority={priority}
           className={cn("size-full object-cover", imageClassName)}
         />
@@ -93,10 +95,11 @@ export function BrandLogo({
         style={{ width: dim, height: dim }}
       >
         <Image
-          src="/images/brand/abay-chess-emblem.png"
+          src="/images/brand/abay-chess-emblem-96.png"
           alt="Abay Chess"
           width={dim}
           height={dim}
+          unoptimized
           priority={priority}
           className={cn("size-full object-cover", imageClassName)}
         />
@@ -107,10 +110,11 @@ export function BrandLogo({
       <div className={cn("flex items-center gap-3.5", className)}>
         <div className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-500/30 bg-black shadow-sm ring-1 ring-white/10">
           <Image
-            src="/images/brand/abay-chess-emblem.png"
+            src="/images/brand/abay-chess-emblem-96.png"
             alt="Abay Chess"
             width={48}
             height={48}
+            unoptimized
             priority={priority}
             className={cn("size-full object-cover", imageClassName)}
           />

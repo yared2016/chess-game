@@ -51,6 +51,7 @@ export function HeroCtas({ className }: { className?: string }) {
           </Link>
           <Link
             href="/online-chess"
+            prefetch={false}
             className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
           >
             Explore modes
@@ -77,6 +78,7 @@ export function HeroCtas({ className }: { className?: string }) {
         <div className="flex flex-wrap items-center gap-3 min-h-11">
           <Link
             href="/play"
+            prefetch={false}
             className={cn(buttonVariants({ size: "lg" }), HERO_BUTTON)}
           >
             Play now
@@ -105,6 +107,7 @@ export function HeroCtas({ className }: { className?: string }) {
         </Link>
         <Link
           href="/online-chess"
+          prefetch={false}
           className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
         >
           Explore modes

@@ -57,6 +57,7 @@ export function NavLinks({ links, className }: { links: NavLink[]; className?: s
           <Link
             key={link.href}
             href={link.href}
+            prefetch={false}
             aria-current={active ? "page" : undefined}
             className={cn(
               "inline-flex items-center rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap transition-colors",

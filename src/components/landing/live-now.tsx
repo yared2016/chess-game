@@ -9,7 +9,10 @@ import Link from "next/link";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { BoardTile, Display, MiniBoard, Section } from "@/components/ui-kit";
+import { BoardTile } from "@/components/ui-kit/board-tile";
+import { Display } from "@/components/ui-kit/display";
+import { MiniBoard } from "@/components/ui-kit/mini-board";
+import { Section } from "@/components/ui-kit/section";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowUpRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -77,6 +80,7 @@ function LiveExhibitionTile() {
         </Button>
         <Link
           href="/play"
+          prefetch={false}
           className={cn(buttonVariants({ size: "sm" }), "flex-1 cursor-pointer")}
         >
           Play now
@@ -246,7 +250,7 @@ export function LiveNow({
               ))}
             </ol>
           )}
-          <Link href="/leaderboard" className={cn("mt-3 flex min-h-11 items-center justify-between gap-3 border-t border-border text-sm font-medium transition-colors hover:text-primary", focusRing)}>
+          <Link href="/leaderboard" prefetch={false} className={cn("mt-3 flex min-h-11 items-center justify-between gap-3 border-t border-border text-sm font-medium transition-colors hover:text-primary", focusRing)}>
             See the leaderboard <ArrowUpRight aria-hidden className="size-4" />
           </Link>
         </aside>

@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Board3DLoader } from "@/components/board3d/board-3d-loader";
 import type { Board3DShowcase } from "@/components/board3d/showcase";
-import { MiniBoard } from "@/components/ui-kit";
+import { MiniBoard } from "@/components/ui-kit/mini-board";
 import { useUiStore } from "@/lib/stores/ui-store";
 import { cn, useReducedMotion } from "@/lib/ui";
 import { probeWebgl } from "@/lib/webgl";
@@ -44,26 +44,72 @@ export function HeroBoard(props: HeroBoardProps) {
   const [firstFrame, setFirstFrame] = useState(false);
   const [upgradeReady, setUpgradeReady] = useState(false);
 
-  // Defer WebGL probing & 3D bundle mount until initial hydration and input responsiveness settle,
-  // preventing heavy Three.js/shader startup from blocking homepage navigation and controls.
+  // Defer WebGL probing & 3D bundle mount until after window load and quiet idle time,
+  // canceling immediately if the user initiates navigation so Three.js/shader startup
+  // never competes with homepage responsiveness or route transitions.
   useEffect(() => {
     if (isMobile) return;
     const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
     if (nav.connection?.saveData) return;
 
+    let cancelled = false;
+    let idleId: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
     const triggerUpgrade = () => {
+      if (cancelled) return;
       if (useUiStore.getState().webglAvailable === null) {
         useUiStore.getState().setWebglAvailable(probeWebgl().ok);
       }
       setUpgradeReady(true);
     };
 
-    if (typeof window.requestIdleCallback === "function") {
-      const idleId = window.requestIdleCallback(triggerUpgrade, { timeout: 2200 });
-      return () => window.cancelIdleCallback(idleId);
+    const scheduleUpgrade = () => {
+      if (cancelled) return;
+      timer = globalThis.setTimeout(() => {
+        if (cancelled) return;
+        if (typeof window.requestIdleCallback === "function") {
+          idleId = window.requestIdleCallback(triggerUpgrade, { timeout: 2000 });
+        } else {
+          triggerUpgrade();
+        }
+      }, 2600);
+    };
+
+    const onDocumentClick = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      const anchor = target?.closest?.("a[href]");
+      const href = anchor?.getAttribute("href");
+      if (href && !href.startsWith("#")) {
+        cancelled = true;
+        if (timer !== undefined) globalThis.clearTimeout(timer);
+        if (idleId !== undefined && typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(idleId);
+        }
+      }
+    };
+
+    const onHeroIntent = () => triggerUpgrade();
+
+    document.addEventListener("click", onDocumentClick, { capture: true });
+    window.addEventListener("abay:hero-3d-intent", onHeroIntent, { once: true });
+
+    if (document.readyState === "complete") {
+      scheduleUpgrade();
+    } else {
+      window.addEventListener("load", scheduleUpgrade, { once: true });
     }
-    const timer = globalThis.setTimeout(triggerUpgrade, 1800);
-    return () => globalThis.clearTimeout(timer);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("click", onDocumentClick, { capture: true });
+      window.removeEventListener("abay:hero-3d-intent", onHeroIntent);
+      window.removeEventListener("load", scheduleUpgrade);
+      if (timer !== undefined) globalThis.clearTimeout(timer);
+      if (idleId !== undefined && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+    };
   }, [isMobile]);
 
   const onRenderFailure = useCallback(() => {

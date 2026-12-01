@@ -4,7 +4,8 @@ import { ArrowRight, CheckCircle2, Coins, Globe, ShieldCheck, Smartphone } from 
 import { LandingFooter } from "@/components/landing/landing-footer";
 import { Breadcrumbs } from "@/components/seo/breadcrumbs";
 import { JsonLd, buildBreadcrumbSchema } from "@/components/seo/json-ld";
-import { Display, Section } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { Section } from "@/components/ui-kit/section";
 import { buttonVariants } from "@/components/ui/button";
 import { buildPublicMetadata } from "@/lib/seo";
 import { cn } from "@/lib/ui";

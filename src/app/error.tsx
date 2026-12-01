@@ -6,7 +6,8 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Display, Eyebrow } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { Eyebrow } from "@/components/ui-kit/eyebrow";
 import { BrandLogo } from "@/components/ui/brand-logo";
 
 export default function RootError({

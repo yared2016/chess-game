@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PauseCircle, Swords, Home } from "lucide-react";
-import { Section } from "@/components/ui-kit";
+import { Section } from "@/components/ui-kit/section";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/ui";
 import type { FeatureFlagKey } from "@/lib/feature-flags";
@@ -48,6 +48,7 @@ export function FeatureDisabledView({ feature }: { feature: FeatureFlagKey }) {
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
           <Link
             href="/play"
+            prefetch={false}
             className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto gap-2")}
           >
             <Swords className="size-4" aria-hidden />
@@ -55,6 +56,7 @@ export function FeatureDisabledView({ feature }: { feature: FeatureFlagKey }) {
           </Link>
           <Link
             href="/"
+            prefetch={false}
             className={cn(
               buttonVariants({ variant: "outline", size: "lg" }),
               "w-full sm:w-auto gap-2",

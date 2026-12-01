@@ -1,11 +1,9 @@
-"use client";
-
 // src/components/landing/landing-footer.tsx [U1]
 // Clean, semantic footer with platform brand, categorized internal links,
 // legal links, and open-source/CC-BY-3.0 attributions.
 import Link from "next/link";
-import { useAuth } from "@clerk/nextjs";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { FooterAuthLinks } from "@/components/landing/footer-auth-links";
 import { PIECE_MODEL_CREDIT } from "@/lib/constants";
 import { cn, focusRing } from "@/lib/ui";
 
@@ -42,8 +40,6 @@ const FOOTER_COLUMNS = [
 ];
 
 export function LandingFooter() {
-  const { isLoaded, isSignedIn } = useAuth();
-
   return (
     <footer className="border-t border-border bg-card/40">
       <div className="mx-auto w-full max-w-[80rem] px-4 py-10 sm:px-6 sm:py-12">
@@ -54,25 +50,7 @@ export function LandingFooter() {
               An online 3D and 2D chess platform with physically lit rooms, five Stockfish-backed
               AI opponents, rated matchmaking, and optional ETB settlements via Telebirr and CBE.
             </p>
-            {isLoaded && !isSignedIn && (
-              <div className="flex flex-wrap gap-3 pt-1 text-xs font-semibold">
-                <Link
-                  href="/sign-up"
-                  prefetch={false}
-                  className={cn("text-primary hover:underline underline-offset-4", focusRing)}
-                >
-                  Create free account
-                </Link>
-                <span aria-hidden className="text-muted-foreground/50">·</span>
-                <Link
-                  href="/sign-in"
-                  prefetch={false}
-                  className={cn("text-muted-foreground hover:text-foreground", focusRing)}
-                >
-                  Sign in
-                </Link>
-              </div>
-            )}
+            <FooterAuthLinks />
           </div>
 
           <div className="lg:col-span-8 grid grid-cols-2 gap-8 sm:grid-cols-3">
@@ -86,6 +64,7 @@ export function LandingFooter() {
                     <li key={item.href}>
                       <Link
                         href={item.href}
+                        prefetch={false}
                         className={cn(
                           "inline-flex min-h-7 items-center rounded-sm text-[13px]",
                           "text-muted-foreground transition-colors duration-(--dur-micro) hover:text-foreground",

@@ -81,3 +81,18 @@
    - Added server-enforced challenge/rematch expiration (`challenges.expiresAt`, `convex/lib/challengeLifecycle.ts`), atomic stake refunds on expiration, idempotent rematch creation in `convex/challenges.ts`, expanded notification metadata & bounded queries in `convex/notifications.ts`, live client state resolution (`src/lib/notifications-ui.ts`), interactive notifications UI (`notifications-menu.tsx`, `notifications-view.tsx`, `game-result-dialog.tsx`), and wallet transaction deep-linking (`wallet-view.tsx`).
 5. **Performance & Responsiveness Optimization (`PART 6`):**
    - Deferred desktop hero 3D WebGL probe and `<Board3DLoader>` initialization (`2200ms` idle callback / `1800ms` timer + `saveData` guard in `hero-board.tsx`), added tab-visibility canvas pausing in `board-3d.tsx`, and decoupled hero room selection (`value`) from 3D showcase rendering (`useDeferredValue` in `hero.tsx`).
+
+---
+
+## 6. Phase P5 — Live `www.abaychess.com` Bundle Trim, Non-Blocking 3D Scheduling & Instant Route Shells `[DONE]`
+
+1. **Eliminated Unused Game UI & Tooltip JS from Public `/` Cold Load:**
+   - Replaced barrel `@/components/ui-kit` imports across public pages, landing components, `leaderboard-table.tsx`, `feature-disabled-view.tsx`, `error.tsx`, and `not-found.tsx` with direct leaf imports, keeping `ActionBar`, `ChatList`, `FocusHud`, `MoveList`, `RoomCard`, and `ShortcutsDialog` out of `/` client bundles.
+   - Scoped `<TooltipProvider>` (`@base-ui/react/tooltip`, `94.4 KB`) to `(protected)/layout.tsx` and `src/app/dev/layout.tsx` instead of `src/app/layout.tsx`.
+   - Split signed-in header menus (`FriendsMenu`, `NotificationsMenu`, `BalancePill`, `MobileAccountMenu`) into lazy-loaded `src/components/nav/signed-in-menus.tsx` via `next/dynamic({ ssr: false })` inside `src/components/nav/auth-nav.tsx`.
+   - Converted `LandingFooter` into a Server Component backed by tiny `"use client"` `FooterAuthLinks`.
+2. **Stopped Prefetch Storms & Slow `/_next/image` Emblem Resizing:**
+   - Added `prefetch={false}` across nav/hero/landing/footer/leaderboard/disabled-view links and added instant route `loading.tsx` skeletons (`leaderboard`, `online-chess`, `ai-chess`, `ethiopia`, `guides`, `(protected)`).
+   - Added pre-sized `public/images/brand/abay-chess-emblem-96.png` (`10,821` B vs `211,189` B) with `unoptimized` on compact `<BrandLogo>` variants.
+3. **Prevented Hero 3D Showcase Startup from Competing with Navigation:**
+   - Updated `HeroBoard` to wait until `window` `load` + `2600ms` + `requestIdleCallback`, trigger promptly on room-switcher interaction (`abay:hero-3d-intent`), and cancel immediately on non-hash link clicks.

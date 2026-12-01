@@ -1,7 +1,8 @@
 // The opponent roster shares the rankings' orderly rhythm and the hero's serif.
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { Display, Section } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { Section } from "@/components/ui-kit/section";
 import { MAX_HINTS_PER_GAME } from "@/lib/constants";
 import { DIFFICULTIES, DIFFICULTY_ORDER } from "@/lib/difficulty";
 import { cn, focusRing } from "@/lib/ui";
@@ -19,6 +20,7 @@ export function OpponentRoster() {
         </div>
         <Link
           href="/ai-chess"
+          prefetch={false}
           className={cn(
             "inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline underline-offset-4",
             focusRing,

@@ -6,7 +6,6 @@ import { ConvexClientProvider } from "@/components/providers/convex-client-provi
 import { PlayerSync } from "@/components/providers/player-sync";
 import { SiteHeader } from "@/components/nav/site-header";
 import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   DEFAULT_OG_IMAGE_URL,
   DEFAULT_SITE_DESCRIPTION,
@@ -128,12 +127,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           <ConvexClientProvider>
             <ThemeProvider attribute="class" defaultTheme="dark" enableSystem enableColorScheme disableTransitionOnChange>
-              <TooltipProvider>
-                <PlayerSync />
-                <SiteHeader />
-                <main className="w-full min-w-0">{children}</main>
-                <Toaster position="top-center" richColors />
-              </TooltipProvider>
+              <PlayerSync />
+              <SiteHeader />
+              <main className="w-full min-w-0">{children}</main>
+              <Toaster position="top-center" richColors />
             </ThemeProvider>
           </ConvexClientProvider>
         </ClerkProvider>

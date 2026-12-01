@@ -8,7 +8,7 @@
 // again whenever the row is hovered or focused. Under reduced motion it never
 // turns: white stays at the bottom and the chips stay put.
 import { useEffect, useState } from "react";
-import { MiniBoard } from "@/components/ui-kit";
+import { MiniBoard } from "@/components/ui-kit/mini-board";
 import { DEFAULT_FEN } from "@/lib/constants";
 import { cn, useReducedMotion, useReveal } from "@/lib/ui";
 import type { Colour } from "@/lib/types";

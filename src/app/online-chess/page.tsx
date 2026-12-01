@@ -16,7 +16,9 @@ import {
   buildBreadcrumbSchema,
   buildWebApplicationSchema,
 } from "@/components/seo/json-ld";
-import { Display, MiniBoard, Section } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { MiniBoard } from "@/components/ui-kit/mini-board";
+import { Section } from "@/components/ui-kit/section";
 import { buttonVariants } from "@/components/ui/button";
 import { QUEUE_BASE_RANGE, QUEUE_WIDEN_INTERVAL_MS, QUEUE_WIDEN_STEP } from "@/lib/constants";
 import { ROOMS, ROOM_ORDER } from "@/lib/rooms";

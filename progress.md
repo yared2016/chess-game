@@ -77,4 +77,22 @@
 | Android Mobile (`next start`) | Headless Chromium `Pixel 5` (`393x851`, touch/mobile) via `verify_production.mjs` | **PASS** | `LCP 4736ms` (cold), `CLS 0.0655`, `maxInp 456ms`, `roomClick 168ms`, `backLatency 30ms`, `scrollWidth 393/393`; stats `58 / 15 / 54`; disabled routes `231–901ms` (`200 OK`); protected routes `229–597ms` to `/sign-in`; `0` console errors |
 
 ### Deployment Note (Production Convex Cloud)
-- Convex functions, schema (`siteStats`, `challenges.expiresAt`, notification fields/indexes), and `stats:rebuildLandingStats` are deployed and rebuilt on dev deployment `dev:fast-oyster-971`. Before promoting to a separate production Convex deployment, run `npx convex deploy` followed by `npx convex run stats:rebuildLandingStats` on the target production deployment.
+- Convex functions, schema (`siteStats`, `challenges.expiresAt`, notification fields/indexes), and `stats:rebuildLandingStats` are deployed and rebuilt on `https://fast-oyster-971.convex.cloud` (configured on Vercel Production `chess-game`).
+
+---
+
+## Phase 5: Live `www.abaychess.com` Performance & Navigation Hardening — `[IMPLEMENTED & VERIFIED LOCALLY]`
+
+### Implemented Changes
+- [x] **Eliminated `/` Client Bundle Bloat:** Switched public/landing/leaderboard/error callers to direct `@/components/ui-kit/*` leaf imports, moved `<TooltipProvider>` out of `src/app/layout.tsx` into `(protected)/layout.tsx` and `src/app/dev/layout.tsx`, lazy-loaded signed-in header menus via `src/components/nav/signed-in-menus.tsx`, and extracted `src/components/landing/footer-auth-links.tsx` so `LandingFooter` is a Server Component.
+- [x] **Eliminated Prefetch Storm, `/_next/image` Emblem Delay & Added `loading.tsx` Shells:** Added `prefetch={false}` on nav/hero/landing/footer/disabled links, created pre-sized `public/images/brand/abay-chess-emblem-96.png` (`10,821 B`, `unoptimized`), and added `loading.tsx` skeletons on `/leaderboard`, `/online-chess`, `/ai-chess`, `/ethiopia`, `/guides`, and `/(protected)`.
+- [x] **Non-Blocking Hero 3D Showcase Scheduling:** Updated `src/components/landing/hero-board.tsx` and `src/components/landing/room-switcher.tsx` to wait for `window` `load` + `2600ms` + idle, cancel pending 3D startup on navigation clicks, and trigger promptly on explicit room-switcher intent (`abay:hero-3d-intent`).
+
+### Local Verification Summary
+- `tsc --noEmit`: Exit `0` (`0` errors)
+- `pnpm run lint`: Exit `0` (`0` errors, `219` warnings)
+- `vitest run`: `101` test files passed, `1007` tests passed (`0` failed, `0` skipped, `71.50s`)
+- `next build`: Exit `0` (`44/44` static/SSG pages; `/` scripts reduced `28 -> 23`, local JS `1,365 KB -> 1,089.0 KB`)
+- Local `next start` (`verify_production.mjs`):
+  - Desktop `1280x800`: `PASS` (`DCL=1528ms`, `clickAfterDCL=2001ms`, `clickAfterLoad=91ms`, `0` overflow, `0` console/page/5xx errors)
+  - Android Mobile `Pixel 5`: `PASS` (`DCL=688ms`, `clickAfterDCL=880ms`, `clickAfterLoad=81ms`, `0` overflow, `0` console/page/5xx errors)

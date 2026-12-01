@@ -8,7 +8,11 @@
 // bubbles, and a board that turns to face whoever is to move.
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { ChatMessage, Display, RatingWindow, Reveal, Section } from "@/components/ui-kit";
+import { ChatMessage } from "@/components/ui-kit/chat-message";
+import { Display } from "@/components/ui-kit/display";
+import { RatingWindow } from "@/components/ui-kit/rating-window";
+import { Reveal } from "@/components/ui-kit/reveal";
+import { Section } from "@/components/ui-kit/section";
 import { DIFFICULTIES } from "@/lib/difficulty";
 import { QUEUE_BASE_RANGE, QUEUE_WIDEN_INTERVAL_MS } from "@/lib/constants";
 import { cn, focusRing } from "@/lib/ui";
@@ -88,6 +92,7 @@ function LedgerRow({ way, index }: { way: Way; index: number }) {
           <h3 className="order-1 lg:order-1 lg:col-span-6 lg:col-start-1 lg:row-start-1">
             <Link
               href={way.href}
+              prefetch={false}
               className={cn(
                 // headline-sm (2rem) on a phone, the full headline step (2.5rem)
                 // from `sm` up — the ledger titles are the page's second voice.
@@ -111,6 +116,7 @@ function LedgerRow({ way, index }: { way: Way; index: number }) {
             <p>
               <Link
                 href={way.learnHref}
+                prefetch={false}
                 className={cn(
                   "inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline underline-offset-4",
                   focusRing,

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen, Globe2, ShieldCheck, Sparkles } from "lucide-react";
-import { Display, Section } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { Section } from "@/components/ui-kit/section";
 import { GUIDE_ARTICLES } from "@/lib/guides";
 import { cn, focusRing } from "@/lib/ui";
 
@@ -49,6 +50,7 @@ export function PlatformOverview() {
           <div className="pt-1 flex flex-wrap gap-3">
             <Link
               href="/guides"
+              prefetch={false}
               className={cn(
                 "inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline underline-offset-4",
                 focusRing,
@@ -80,6 +82,7 @@ export function PlatformOverview() {
                 </div>
                 <Link
                   href={pillar.href}
+                  prefetch={false}
                   className={cn(
                     "mt-4 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline underline-offset-4",
                     focusRing,
@@ -107,6 +110,7 @@ export function PlatformOverview() {
           </div>
           <Link
             href="/guides"
+            prefetch={false}
             className={cn(
               "inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline underline-offset-4",
               focusRing,
@@ -122,6 +126,7 @@ export function PlatformOverview() {
             <li key={guide.slug} className="min-w-0">
               <Link
                 href={`/guides/${guide.slug}`}
+                prefetch={false}
                 className={cn(
                   "group block rounded-xl border border-border/70 bg-background/60 p-4 h-full transition-colors hover:border-primary/40 hover:bg-card",
                   focusRing,

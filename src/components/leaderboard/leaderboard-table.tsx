@@ -17,7 +17,7 @@ import {
   LeaderboardFilters,
   POOL_TABS,
 } from "@/components/leaderboard/leaderboard-filters";
-import { Podium } from "@/components/ui-kit";
+import { Podium } from "@/components/ui-kit/podium";
 import { LEADERBOARD_SIZE } from "@/lib/constants";
 import { formatRating, formatRecord, formatWinRate, totalGames } from "@/lib/format";
 import type { LeaderboardFilter } from "@/lib/types";

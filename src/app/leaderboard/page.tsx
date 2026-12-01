@@ -5,7 +5,8 @@ import { api } from "../../../convex/_generated/api";
 import { LandingFooter } from "@/components/landing/landing-footer";
 import { LeaderboardTable } from "@/components/leaderboard/leaderboard-table";
 import { JsonLd, buildBreadcrumbSchema } from "@/components/seo/json-ld";
-import { Display, Section } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { Section } from "@/components/ui-kit/section";
 import { LEADERBOARD_SIZE } from "@/lib/constants";
 import { fetchPublicConvexQuery } from "@/lib/public-convex";
 import { buildPublicMetadata } from "@/lib/seo";
@@ -85,6 +86,7 @@ export default async function LeaderboardPage() {
           <div className="flex flex-wrap gap-3 text-xs font-semibold">
             <Link
               href="/online-chess"
+              prefetch={false}
               className="inline-flex items-center gap-1 text-primary hover:underline underline-offset-4"
             >
               <span>How matchmaking works</span>
@@ -92,6 +94,7 @@ export default async function LeaderboardPage() {
             </Link>
             <Link
               href="/ai-chess"
+              prefetch={false}
               className="inline-flex items-center gap-1 text-primary hover:underline underline-offset-4"
             >
               <span>Compare AI levels</span>

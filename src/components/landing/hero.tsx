@@ -9,7 +9,7 @@
 // scrolls away, when the tab is hidden or when the visitor pauses it, the canvas
 // pauses itself (`pauseWhenOffscreen`), and the quality tier drops on a phone.
 import { useDeferredValue, useState } from "react";
-import { Display } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
 import { DEFAULT_ROOM } from "@/lib/rooms";
 import { useReducedMotion } from "@/lib/ui";
 import type { ResolvedQualityTier, RoomPresetId } from "@/lib/types";

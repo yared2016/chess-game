@@ -9,7 +9,8 @@ import {
   buildBreadcrumbSchema,
   buildWebApplicationSchema,
 } from "@/components/seo/json-ld";
-import { Display, Section } from "@/components/ui-kit";
+import { Display } from "@/components/ui-kit/display";
+import { Section } from "@/components/ui-kit/section";
 import { buttonVariants } from "@/components/ui/button";
 import { MAX_HINTS_PER_GAME } from "@/lib/constants";
 import { DIFFICULTIES, DIFFICULTY_ORDER } from "@/lib/difficulty";

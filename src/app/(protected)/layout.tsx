@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { ProfileCompletionGate } from "@/components/auth/profile-completion-gate";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -20,5 +21,9 @@ export default async function ProtectedLayout({ children }: { children: ReactNod
   if (!userId) {
     redirect("/sign-in");
   }
-  return <ProfileCompletionGate>{children}</ProfileCompletionGate>;
+  return (
+    <TooltipProvider>
+      <ProfileCompletionGate>{children}</ProfileCompletionGate>
+    </TooltipProvider>
+  );
 }
