@@ -90,6 +90,7 @@ export default function OnlineChessPage() {
               </Link>
               <Link
                 href="/play?mode=online"
+                prefetch={false}
                 className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-11 px-5")}
               >
                 Open Play Lobby

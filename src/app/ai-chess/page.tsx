@@ -74,6 +74,7 @@ export default function AiChessPage() {
             </Link>
             <Link
               href="/play?mode=ai"
+              prefetch={false}
               className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-11 px-5")}
             >
               Open AI Seat in Lobby

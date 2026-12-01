@@ -1,7 +1,7 @@
 # Abay Chess — SEO Transformation Progress Log
 
 **Target Website:** `https://abaychess.com/`  
-**Started:** December 1, 2026  
+**Started & Verified:** December 1, 2026  
 
 ---
 
@@ -16,21 +16,56 @@
 | Live HTTP / DNS Probe | `https://abaychess.com`, `www.abaychess.com`, `/robots.txt`, `/sitemap.xml`, `/leaderboard`, `/legal/terms`, `/play` | **OBSERVED** | `robots.txt` `404`; `sitemap.xml` `404`; `www` DNS `66.223.49.89` fetch failed; `og:image` points to `chess-game-beta-mocha.vercel.app`; double title suffix on `/leaderboard` & `/legal/*`; zero canonical tags; zero JSON-LD; SSR HTML shows `aria-busy="true"` skeletons |
 | Competitor & SERP Research | Web search across `abaychess.com`, `chess.com`, `lichess.org`, `sparkchess.com`, `3dchess.org`, `chess.et`, Ethiopian Chess Federation | **COMPLETE** | Documented in `seo_keyword_research.md` |
 
-### Baseline Deliverables Created
-- [x] `seo_audit.md`
-- [x] `seo_keyword_research.md`
-- [x] `seo_roadmap.md`
-- [x] `seo_progress.md`
+---
+
+## Phase 2–16: Implementation Log — `[COMPLETE IN CODEBASE]`
+
+- [x] **Phase 2 (Crawlability & Indexability):** Created `src/lib/seo.ts`, `src/app/robots.ts`, `src/app/sitemap.ts`; added `www.abaychess.com` -> `https://abaychess.com` `308` redirect in `next.config.ts` and `src/proxy.ts`; added `X-Robots-Tag: noindex, nofollow` on disabled (`/puzzles`, `/tournaments*`), auth (`/sign-in`, `/sign-up`, `/admin*`, `/owner*`), and protected player routes while preserving Clerk `auth.protect()`.
+- [x] **Phase 3 (Keyword Strategy & Positioning):** Documented search intent clusters, competitor gaps, `[Estimate]` difficulty/volume tiers, and anti-cannibalization keyword-to-page map in `seo_keyword_research.md`.
+- [x] **Phase 4 (Homepage Optimization & SSR/ISR):** Updated `src/app/layout.tsx`, `src/app/manifest.ts`, `src/app/page.tsx`, `src/components/landing/hero.tsx`, `hero-ctas.tsx`, `ways-to-sit.tsx`, `opponent-roster.tsx`, `landing-stats.tsx`, `live-now.tsx`, `landing-footer.tsx`, and added `src/components/landing/platform-overview.tsx`; switched `src/lib/public-convex.ts` from `convex/nextjs` `fetchQuery` (`no-store`) to `ConvexHttpClient` with `next: { revalidate: 60 }` so `/` and `/leaderboard` support 60s ISR.
+- [x] **Phase 5 (Page-by-Page On-Page SEO):** Fixed double brand suffixes, duplicate legal metadata, `/legal/licenses` permanent `308` redirect, `/profile/[username]` guest links in `LiveNow`/`LeaderboardTable`, and applied `NOINDEX_ROBOTS` + neutralized disabled `/puzzles` & `/tournaments` metadata.
+- [x] **Phase 6 & 12 (Public Feature Hubs & Editorial Guides):** Built `/online-chess`, `/ai-chess`, `/ethiopia`, `/guides`, and `/guides/[slug]` (`5` original guides in `src/lib/guides.ts` with `chess.js`-verified FEN diagrams, sources, and internal links).
+- [x] **Phase 7 (Structured Data JSON-LD):** Created `src/components/seo/json-ld.tsx` (`Organization`, `WebSite`, `WebApplication` without fabricated ratings, `BreadcrumbList`, `Article`) and `src/components/seo/breadcrumbs.tsx`.
+- [x] **Phase 8–11 (Next.js App Router, Navigation, CWV & Asset Checks):** Updated `PUBLIC_NAV_LINKS` (`src/components/nav/nav-links.tsx`), verified SSR HTML delivery without `aria-busy` skeletons, and verified mobile/desktop CWV on production `next start`.
+- [x] **Phase 14 (Search Console, Bing & Deployment Readiness):** Added step-by-step verification, sitemap submission, URL inspection, and 8-metric monitoring runbook to `seo_roadmap.md`.
+- [x] **Phase 16 (Regression & Production Verification):** Added `src/lib/__tests__/seo.test.ts` (`7` tests) and updated `e2e/public.spec.ts`; verified full unit test suite, `tsc`, `eslint`, `next build`, and Playwright production checks.
 
 ---
 
-## Phase 2–16: Implementation & Validation Log — `[IN PROGRESS]`
+## Phase 5: Page-by-Page SEO Implementation Table
 
-- [ ] Phase 2: `src/lib/seo.ts`, `src/app/robots.ts`, `src/app/sitemap.ts`, `next.config.ts` host redirect, `src/proxy.ts` `X-Robots-Tag` & noindex protections
-- [ ] Phase 3–4: Root layout metadata fix, homepage SEO copy & server-preloaded Convex queries, CLS reduction on Hero CTAs
-- [ ] Phase 5: Audit & upgrade all existing public pages (`/leaderboard`, `/legal`, `/legal/terms`, `/legal/privacy`, `/legal/payments`, `/sign-in`, `/sign-up`, disabled `/puzzles` & `/tournaments*`, protected layout)
-- [ ] Phase 6 & 12: Public product landing pages (`/online-chess`, `/ai-chess`, `/ethiopia`) and editorial chess guides hub (`/guides`, `/guides/[slug]`)
-- [ ] Phase 7: Structured data JSON-LD (`Organization`, `WebSite`, `WebApplication`, `BreadcrumbList`, `Article`)
-- [ ] Phase 8–11: Navigation & internal linking across header/footer/product/guide pages; Next.js SSR verification; asset/CWV checks
-- [ ] Phase 14: Google Search Console & Bing Webmaster Tools setup & monitoring documentation
-- [ ] Phase 16: Full post-edit test suite (`tsc`, `eslint`, `vitest`, `next build`, Playwright SSR/CWV/link/metadata validation)
+| Page | Target keyword | SEO title | Meta description | Indexability |
+|---|---|---|---|---|
+| `/` | `play chess online` | `Play Chess Online — 3D Multiplayer & AI Opponents \| Abay Chess` | `Play chess online in physically lit 3D rooms or crisp 2D. Compete in free and ETB-staked multiplayer matches, challenge five Stockfish AI opponents with commentary, or play pass-and-play.` | `index, follow` (Canonical `https://abaychess.com/`) |
+| `/online-chess` | `online multiplayer chess` | `Online Multiplayer Chess — Free & ETB Matches in 3D \| Abay Chess` | `Play online multiplayer chess in your browser on Abay Chess. Join rated matchmaking, challenge friends across Bullet, Blitz, and Rapid clocks, or sit in five 3D rooms with 2D fallback.` | `index, follow` |
+| `/ai-chess` | `play chess against ai` | `Play Chess Against AI — 5 Stockfish Opponents with Commentary \| Abay Chess` | `Challenge five Stockfish-backed chess AI opponents from 800 Beginner to 2300 Grandmaster on Abay Chess. Get move commentary, hints, post-game engine analysis, and PGN export.` | `index, follow` |
+| `/ethiopia` | `online chess ethiopia` | `Online Chess in Ethiopia — Free Play & Verified ETB Matches \| Abay Chess` | `Play chess online in Ethiopia on Abay Chess. Enjoy free multiplayer, AI training, and optional ETB-staked matches with Telebirr and CBE support, zero markup, and 100% net payouts.` | `index, follow` |
+| `/leaderboard` | `chess leaderboard` | `Grandmaster Chess Leaderboard & Live Ratings \| Abay Chess` | `View the top 100 rated players on Abay Chess across Overall, vs Humans, and vs AI rating pools, updating live as matches conclude.` | `index, follow` (ISR `60s`) |
+| `/guides` | `chess guides` | `Chess Guides, Rules & AI Training Resources \| Abay Chess` | `Explore practical Abay Chess guides covering how to play chess online, improving against Stockfish AI opponents, official beginner rules, opening principles, and Ethiopian chess.` | `index, follow` |
+| `/guides/how-to-play-chess-online` | `how to play chess online` | `How to Play Chess Online — Matchmaking & Time Controls \| Abay Chess` | `Learn how online multiplayer chess works on Abay Chess: choosing Bullet, Blitz, or Rapid clocks, rating-based matchmaking, playing with friends, and fair play rules.` | `index, follow` (`Article`) |
+| `/guides/how-to-play-against-chess-ai` | `how to play against chess ai` | `How to Play Against Chess AI & Learn from Engine Moves \| Abay Chess` | `Discover how Stockfish-powered AI opponents work on Abay Chess, why move commentary beats silent bots, and how to turn AI practice games into real rating gains.` | `index, follow` (`Article`) |
+| `/guides/chess-rules-for-beginners` | `chess rules for beginners` | `Chess Rules for Beginners — Special Moves & Draws \| Abay Chess` | `A clear, accurate beginner's guide to chess rules: board orientation, piece movement, castling, en passant, pawn promotion, checkmate, and all draw rules.` | `index, follow` (`Article`) |
+| `/guides/chess-opening-principles` | `chess opening principles` | `Chess Opening Principles & Checkmate Patterns \| Abay Chess` | `Master the three core chess opening principles — center control, piece development, and king safety — plus practical checkmate patterns with board diagrams.` | `index, follow` (`Article`) |
+| `/guides/chess-in-ethiopia` | `ethiopian chess community` | `Chess in Ethiopia — Clubs, Heritage & Online Play \| Abay Chess` | `Explore chess in Ethiopia: from Senterej heritage and the Ethiopian Chess Federation to university clubs, student practice, and free or ETB online play on Abay Chess.` | `index, follow` (`Article`) |
+| `/legal` | `abay chess legal policies` | `Legal, Fair Play & Governance Portal \| Abay Chess` | `Official Abay Chess governance portal: Terms of Service, Privacy Policy, ETB Payment & Net Withdrawal Guarantee schedules, and open-source attributions.` | `index, follow` |
+| `/legal/terms` | `abay chess terms of service` | `Terms of Service & Fair Play Rules \| Abay Chess` | `Read the Abay Chess Terms of Service covering account eligibility, FIDE-standard anti-cheating policies, match escrow, commission rake, and Ethiopian governing law.` | `index, follow` |
+| `/legal/privacy` | `abay chess privacy policy` | `Privacy Policy & Payment Data Protection \| Abay Chess` | `Learn how Abay Chess collects, masks, encrypts, and audits player identity, fair-play telemetry, and Telebirr/CBE payment details.` | `index, follow` |
+| `/legal/payments` | `abay chess etb payments` | `ETB Payment & Net Withdrawal Guarantee Policy \| Abay Chess` | `Official Abay Chess payment policy: zero deposit and withdrawal markup, 100% Net Withdrawal Guarantee, and verified Telebirr and CBE transfer tariff schedules.` | `index, follow` |
+| `/legal/licenses` | *(redirect)* | Redirects (`308`) to `/legal#legal-attributions` | N/A | Excluded from sitemap |
+| `/sign-in`, `/sign-up`, `/admin*`, `/owner*`, `/complete-profile` | N/A | Dedicated auth/portal titles (no double suffix) | Minimal auth/portal description | `noindex, nofollow` (`meta` + `X-Robots-Tag`) |
+| `/puzzles`, `/tournaments`, `/tournaments/[id]`, `/feature-paused` | N/A *(disabled)* | `Feature Unavailable \| Abay Chess` | `This feature is temporarily unavailable on Abay Chess.` | `noindex, nofollow` (`meta` + `X-Robots-Tag` + `robots.txt`) |
+| `/play`, `/game/*`, `/wallet*`, `/profile*`, `/history`, `/friends`, `/notifications`, `/settings`, `/feedback`, `/pro` | N/A *(gated/retired)* | Protected/retired routes | N/A | `noindex, nofollow` / `307` Clerk gate / `404` |
+
+---
+
+## Final Verification Results
+
+| Check | Command / Script | Result | Details |
+|---|---|---|---|
+| TypeScript | `pnpm run typecheck` | **PASS** | Exit `0`, 0 errors (`task-686`) |
+| ESLint | `pnpm run lint` | **PASS** | Exit `0`, `0 errors, 219 warnings` (pre-existing baseline warnings only; `0` new warnings) |
+| Full Test Suite | `pnpm test` (`vitest run`) | **PASS** | **`101` test files passed, `1006` tests passed** (`163.34s`), including `src/lib/__tests__/seo.test.ts` (`7` tests) and `src/lib/__tests__/proxy.test.ts` (`3` tests) |
+| Production Next.js Build | `pnpm run build` | **PASS** | Exit `0` (`task-686`); `/` & `/leaderboard` compiled as `○` Static ISR (`1m` revalidate, `1y` expire); all 5 `/guides/[slug]` SSG (`●`); `/online-chess`, `/ai-chess`, `/ethiopia`, `/guides`, `/legal*`, `/robots.txt`, `/sitemap.xml` built statically |
+| Local Production SEO & CWV Harness | `verify_seo.mjs` (Playwright against `next start`, `task-705`) | **PASS** | `robots.txt` `200`, `sitemap.xml` `200` (exact `15` canonical URLs), `/pro` `404`, all `15` public pages `200` with unique titles/descriptions/canonicals/OG/JSON-LD, `www` `308 -> https://abaychess.com/online-chess`, `/legal/licenses` `308 -> /legal#legal-attributions`, `noindex` & `X-Robots-Tag` verified across `/sign-in`, `/sign-up`, `/admin/sign-in`, `/owner/sign-in`, `/puzzles`, `/tournaments`, `/feature-paused`, `/play` `307 -> Clerk`, `17` internal links `0` broken, `0` console errors. Mobile `/` CWV: TTFB `842ms`, FCP/LCP `2044ms`, CLS `0`, TBT `479ms`, Click `307ms`; `/online-chess`: FCP/LCP `1588ms`, CLS `0`, TBT `229ms`; `/guides/how-to-play-chess-online`: FCP/LCP `1336ms`, CLS `0`, TBT `328ms` |
+
+> **Deployment Note (Live vs. Local):** Probing `https://abaychess.com/` directly on December 1, 2026 confirmed that these changes exist only in the local workspace and have **not yet been deployed to Vercel production** (`/robots.txt` and `/sitemap.xml` still return `404` on the live domain). Google search results will only reflect the transformation after deploying to Vercel and following the Search Console steps in `seo_roadmap.md`.

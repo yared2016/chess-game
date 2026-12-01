@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { Chess } from "chess.js";
+import { makeFunctionReference } from "convex/server";
 import { describe, expect, it } from "vitest";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
@@ -12,6 +13,7 @@ import {
   serializeJsonLd,
 } from "@/components/seo/json-ld";
 import { GUIDE_ARTICLES } from "@/lib/guides";
+import { fetchPublicConvexQuery } from "@/lib/public-convex";
 import {
   DEFAULT_PRODUCTION_URL,
   SITE_URL,
@@ -174,5 +176,25 @@ describe("Abay Chess SEO foundation", () => {
     expect(parsed[2]?.["@type"]).toBe("WebApplication");
     expect(parsed[2]).not.toHaveProperty("aggregateRating");
     expect(parsed[4]?.["@type"]).toBe("Article");
+  });
+
+  it("safely degrades to null when NEXT_PUBLIC_CONVEX_URL is absent or unreachable", async () => {
+    const queryRef = makeFunctionReference<"query", Record<string, never>, unknown>(
+      "stats:getPublicStats",
+    );
+    const prevUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+    try {
+      delete process.env.NEXT_PUBLIC_CONVEX_URL;
+      await expect(fetchPublicConvexQuery(queryRef, {})).resolves.toBeNull();
+
+      process.env.NEXT_PUBLIC_CONVEX_URL = "https://invalid.convex.invalid";
+      await expect(fetchPublicConvexQuery(queryRef, {}, 100)).resolves.toBeNull();
+    } finally {
+      if (prevUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_CONVEX_URL;
+      } else {
+        process.env.NEXT_PUBLIC_CONVEX_URL = prevUrl;
+      }
+    }
   });
 });

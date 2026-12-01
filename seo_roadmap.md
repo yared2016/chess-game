@@ -61,3 +61,42 @@
 - **Search Console CTR & Query Optimization:** Review top queries with high impressions and low CTR in GSC; refine title tags and meta descriptions on `/online-chess`, `/ai-chess`, `/ethiopia`, and `/guides/*` based on real query phrasing.
 - **Internal Link Optimization:** Cross-link newly ranking guide articles to interactive features (`/play?mode=ai`, `/play?mode=online`, `/leaderboard`) based on user journey analytics.
 - **Visual Asset Upgrades:** Generate bespoke 1200x630 Open Graph preview cards per major hub (`/online-chess`, `/ai-chess`, `/ethiopia`, `/guides`) and measure social share engagement.
+
+---
+
+## Part C: Google Search Console, Bing Webmaster Tools & Deployment Readiness Runbook (Phase 14)
+
+### 1. Pre-Verification Deployment Checklist (Must Run Before GSC Submission)
+1. **Deploy this repository to Vercel Production** (`https://abaychess.com`) and verify live HTTP checks return `200`:
+   - `https://abaychess.com/robots.txt` (must NOT return `404`)
+   - `https://abaychess.com/sitemap.xml` (must list `15` canonical URLs on `https://abaychess.com`)
+   - `https://abaychess.com/` HTML includes `<link rel="canonical" href="https://abaychess.com" />` and `<script type="application/ld+json">`
+2. **Update Vercel Production Environment Variable:** Set `NEXT_PUBLIC_APP_URL=https://abaychess.com` so runtime callbacks/emails never reference `.vercel.app` preview URLs.
+3. **[Owner DNS Approval] Align `www.abaychess.com`:** Point `www` in DNS (`66.223.49.89` -> `cname.vercel-dns.com`) and bind `www.abaychess.com` in Vercel Domains (`308 -> https://abaychess.com`).
+
+### 2. Google Search Console (GSC) Verification & Submission
+1. Open [Google Search Console](https://search.google.com/search-console) and select **Add property -> Domain**.
+2. Enter `abaychess.com` (this covers both `https://` and any future `www.` subdomain under one property).
+3. Copy the Google `TXT` verification record (`google-site-verification=...`) and add it to the domain DNS zone for `abaychess.com`, then click **Verify**. *(Alternative: if DNS access is temporarily unavailable, use URL-prefix `https://abaychess.com/` with the `metadata.verification.google` option in Next.js `src/app/layout.tsx`.)*
+4. Go to **Indexing -> Sitemaps**, enter `sitemap.xml` (full URL: `https://abaychess.com/sitemap.xml`), and click **Submit**.
+5. Use **URL Inspection -> Test Live URL -> Request Indexing** for the priority hubs first:
+   - `https://abaychess.com/`
+   - `https://abaychess.com/online-chess`
+   - `https://abaychess.com/ai-chess`
+   - `https://abaychess.com/ethiopia`
+   - `https://abaychess.com/leaderboard`
+   - `https://abaychess.com/guides`
+
+### 3. Bing Webmaster Tools Verification
+1. Open [Bing Webmaster Tools](https://www.bing.com/webmasters/) -> **Import from Google Search Console** (fastest once GSC is verified) or add `https://abaychess.com/` via DNS `CNAME`/meta tag.
+2. Submit `https://abaychess.com/sitemap.xml`.
+
+### 4. Ongoing Monitoring Plan (8 Core Metrics)
+1. **Indexing Coverage (GSC -> Pages):** Confirm all `15` sitemap URLs become *Indexed* with zero accidental *Soft 404* or *Duplicate without user-selected canonical* warnings.
+2. **Private/Disabled Route Exclusion:** Confirm zero indexed URLs matching `/play`, `/wallet`, `/sign-in`, `/sign-up`, `/admin`, `/owner`, `/puzzles`, or `/tournaments`.
+3. **Branded Discovery (`"abay chess"`, `"abaychess"`):** Track impressions, clicks, and sitelinks appearance (`online-chess`, `ai-chess`, `ethiopia`, `guides`, `leaderboard`).
+4. **Non-Branded Query Growth:** Monitor impressions/CTR for Ethiopia queries (`online chess ethiopia`, `play chess online ethiopia`) and global queries (`3d chess online`, `play chess against ai`).
+5. **CTR vs Position:** Audit pages with high impressions and `< 2%` CTR; test clearer titles/descriptions within existing character limits.
+6. **Core Web Vitals (CrUX Field Data in GSC):** Verify Mobile & Desktop pass `LCP <= 2.5s`, `INP <= 200ms`, `CLS <= 0.1` once field traffic accumulates.
+7. **Structured Data Enhancements:** Confirm zero errors/warnings on `Organization`, `WebSite`, `WebApplication`, `BreadcrumbList`, and `Article` rich results reports.
+8. **Crawl Stats & HTTP Errors:** Watch GSC *Settings -> Crawl stats* for any `5xx`, unexpected `3xx` chains, or crawl spikes on query-parameter URLs.

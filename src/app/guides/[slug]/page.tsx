@@ -272,6 +272,7 @@ export default async function GuideArticlePage({
                   </Link>
                   <Link
                     href="/play"
+                    prefetch={false}
                     className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
                   >
                     Open Play Lobby

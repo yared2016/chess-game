@@ -70,7 +70,7 @@ Live web search and SERP analysis of primary global and Ethiopian chess competit
 | `how to play against chess ai` / `chess ai explains moves` | Informational | Low-Medium | `/guides/how-to-play-against-chess-ai` |
 | `chess rules for beginners` | Informational | High | `/guides/chess-rules-for-beginners` |
 | `chess opening principles for beginners` | Informational | Medium | `/guides/chess-opening-principles` |
-| `checkmate patterns every player should know` | Informational | Medium | `/guides/essential-checkmate-patterns` |
+| `checkmate patterns every player should know` | Informational | Medium | `/guides/chess-opening-principles` |
 | `chess community ethiopia university chess` | Informational / Local | Low | `/guides/chess-in-ethiopia` |
 
 ---
