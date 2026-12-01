@@ -37,7 +37,11 @@ export default function OwnerPortalError({
         <div className="space-y-1">
           <h1 className="text-lg font-bold">Owner Dashboard Error</h1>
           <p className="text-xs text-muted-foreground font-mono break-all">
-            {error?.message || "Unexpected governance error"}
+            {process.env.NODE_ENV === "development"
+              ? error?.message || "Unexpected governance error"
+              : error?.digest
+                ? `Unexpected governance error (Ref: ${error.digest})`
+                : "Unexpected governance error"}
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">

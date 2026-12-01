@@ -71,11 +71,11 @@ export function PhoneInput({
   };
 
   const [localNumber, setLocalNumber] = useState<string>(() => extractLocal(value));
-
-  useEffect(() => {
-    const extracted = extractLocal(value);
-    setLocalNumber(extracted);
-  }, [value]);
+  const [prevValue, setPrevValue] = useState<string>(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    setLocalNumber(extractLocal(value));
+  }
 
   const handleInputChange = (raw: string) => {
     let sanitized = raw.replace(/\D/g, "");

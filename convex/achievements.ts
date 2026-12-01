@@ -2,7 +2,7 @@
 // Dynamic Achievements & Badges Engine for Castle Chess.
 
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 
 export interface AchievementDef {
@@ -219,7 +219,7 @@ export const checkAndUnlockAchievements = mutation({
   },
 });
 
-export const triggerCustomAchievement = mutation({
+export const triggerCustomAchievement = internalMutation({
   args: { achievementKey: v.string() },
   handler: async (ctx, args) => {
     const player = await requirePlayer(ctx);

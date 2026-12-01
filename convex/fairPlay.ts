@@ -5,6 +5,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin, requirePlayer, optionalPlayer } from "./lib/auth";
+import { postLedgerEntry } from "./ledger";
 import { buildCursorPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 export interface SuspicionMetrics {
@@ -99,6 +100,37 @@ export const recordGameTelemetry = mutation({
     const player = await requirePlayer(ctx);
     const game = await ctx.db.get("games", args.gameId);
     if (!game) throw new Error("game-not-found");
+    if (game.whiteId !== player._id && game.blackId !== player._id) {
+      throw new Error("not-a-participant");
+    }
+
+    if (
+      !Number.isFinite(args.tabBlurCount) ||
+      args.tabBlurCount < 0 ||
+      !Number.isFinite(args.blursPerMove) ||
+      args.blursPerMove < 0 ||
+      !Number.isFinite(args.avgMoveTimeMs) ||
+      args.avgMoveTimeMs < 0 ||
+      !Number.isFinite(args.moveTimeVariance) ||
+      args.moveTimeVariance < 0 ||
+      !Number.isFinite(args.totalMoves) ||
+      args.totalMoves < 1
+    ) {
+      throw new Error("invalid-telemetry");
+    }
+
+    const existingForGame = await ctx.db
+      .query("fairPlayTelemetry")
+      .withIndex("by_gameId", (q) => q.eq("gameId", args.gameId))
+      .collect();
+    const prior = existingForGame.find((row) => row.playerId === player._id);
+    if (prior) {
+      return {
+        suspicionScore: prior.suspicionScore,
+        isFlagged: prior.isFlagged,
+        alreadyRecorded: true,
+      };
+    }
 
     const evaluation = computeSuspicionScore({
       tabBlurCount: args.tabBlurCount,
@@ -369,7 +401,7 @@ export const takeFairPlayAction = mutation({
     warningMessage: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
     const targetPlayer = await ctx.db.get("players", args.targetPlayerId);
     if (!targetPlayer) throw new Error("player-not-found");
 
@@ -418,34 +450,95 @@ export const takeFairPlayAction = mutation({
         read: false,
         createdAt: now,
       });
-    } else if (args.action === "refund" && args.gameId) {
-      const game = await ctx.db.get("games", args.gameId);
-      if (game && game.stake && game.stake > 0) {
-        // Find opponent to refund
-        const victimId = game.whiteId === targetPlayer._id ? game.blackId : game.whiteId;
-        if (victimId) {
-          const victimWallet = await ctx.db
-            .query("wallets")
-            .withIndex("by_userId", (q) => q.eq("userId", victimId))
-            .first();
-          if (victimWallet) {
-            const stakeInSantims = game.stake * 100;
-            await ctx.db.patch(victimWallet._id, {
-              availableBalance: victimWallet.availableBalance + stakeInSantims,
-              updatedAt: now,
-            });
-
-            await ctx.db.insert("notifications", {
-              userId: victimId,
-              title: "Stake Refunded — Fair Play Resolution",
-              message: `Your stake of ${game.stake} ETB has been refunded following a Fair Play review of game ${game._id}.`,
-              type: "system",
-              read: false,
-              createdAt: now,
-            });
-          }
-        }
+    } else if (args.action === "refund") {
+      if (!args.gameId) {
+        throw new Error("game-id-required");
       }
+      const game = await ctx.db.get("games", args.gameId);
+      if (!game || !game.stake || game.stake <= 0) {
+        throw new Error("invalid-refund-game");
+      }
+      if (game.whiteId !== targetPlayer._id && game.blackId !== targetPlayer._id) {
+        throw new Error("target-player-not-in-game");
+      }
+
+      const victimId = game.whiteId === targetPlayer._id ? game.blackId : game.whiteId;
+      if (!victimId) {
+        throw new Error("victim-not-found");
+      }
+
+      const idempotencyKey = `fairplay_refund_${game._id}_${victimId}`;
+      const existingRefund = await ctx.db
+        .query("financialLedger")
+        .withIndex("by_idempotencyKey", (q) => q.eq("idempotencyKey", idempotencyKey))
+        .unique();
+      if (existingRefund) {
+        throw new Error("fairplay-already-refunded");
+      }
+
+      const victimWallet = await ctx.db
+        .query("wallets")
+        .withIndex("by_userId", (q) => q.eq("userId", victimId))
+        .first();
+      if (!victimWallet) {
+        throw new Error("wallet-not-found");
+      }
+
+      const stakeSantims = Math.round(game.stake * 100);
+      const currentAvailSantims =
+        victimWallet.availableSantims ?? Math.round(victimWallet.availableBalance * 100);
+      const currentLockedSantims =
+        victimWallet.lockedSantims ?? Math.round(victimWallet.lockedBalance * 100);
+      const newAvailSantims = currentAvailSantims + stakeSantims;
+
+      await postLedgerEntry(ctx, {
+        userId: victimId,
+        walletId: victimWallet._id,
+        entryType: "admin_adjustment",
+        amountSantims: stakeSantims,
+        balanceAfterSantims: newAvailSantims,
+        lockedAfterSantims: currentLockedSantims,
+        referenceType: "match",
+        referenceId: String(game._id),
+        idempotencyKey,
+        description: `Fair play stake refund for game ${game._id} (${stakeSantims / 100} ETB)`,
+        metadata: JSON.stringify({
+          reportId: args.reportId ?? null,
+          bannedPlayerId: targetPlayer._id,
+          adminClerkId: admin.clerkId,
+        }),
+        now,
+      });
+
+      await ctx.db.patch(victimWallet._id, {
+        availableSantims: newAvailSantims,
+        availableBalance: newAvailSantims / 100,
+        updatedAt: now,
+      });
+
+      await ctx.db.insert("financialAuditLogs", {
+        adminId: admin._id,
+        adminClerkId: admin.clerkId,
+        action: "manual_adjustment",
+        targetUserId: victimId,
+        amountSantims: stakeSantims,
+        reason: args.adminNotes?.trim() || `Fair Play refund for game ${game._id}`,
+        metadata: JSON.stringify({
+          gameId: game._id,
+          reportId: args.reportId ?? null,
+          offenderId: targetPlayer._id,
+        }),
+        createdAt: now,
+      });
+
+      await ctx.db.insert("notifications", {
+        userId: victimId,
+        title: "Stake Refunded — Fair Play Resolution",
+        message: `Your stake of ${(stakeSantims / 100).toFixed(2)} ETB has been refunded following a Fair Play review of game ${game._id}.`,
+        type: "system",
+        read: false,
+        createdAt: now,
+      });
     }
 
     if (args.reportId) {

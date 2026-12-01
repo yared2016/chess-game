@@ -19,8 +19,8 @@ export const reconcilePendingWithdrawals = internalAction({
     // 1. Fetch stuck/pending withdrawals via internal query
     const pending = await ctx.runQuery(internal.financial.reconciliation.getPendingForReconciliation, {});
     const now = Date.now();
-    const chapaSecretKey =
-      process.env.CHAPA_SECRET_KEY || "CHASECK_TEST-7HfqijyE7K2Vuej6AKjDRpvN7cCt31hT";
+    const chapaSecretKey = process.env.CHAPA_SECRET_KEY?.trim() || "";
+    if (!chapaSecretKey) return;
     const isTestMode =
       process.env.CHAPA_MODE === "test" ||
       chapaSecretKey.startsWith("CHASECK_TEST-");
@@ -506,8 +506,8 @@ export const reconcilePendingDeposits = internalAction({
 
     const pending = await ctx.runQuery(internal.financial.reconciliation.getPendingDepositsForReconciliation, {});
     const now = Date.now();
-    const chapaSecretKey =
-      process.env.CHAPA_SECRET_KEY || "CHASECK_TEST-7HfqijyE7K2Vuej6AKjDRpvN7cCt31hT";
+    const chapaSecretKey = process.env.CHAPA_SECRET_KEY?.trim() || "";
+    if (!chapaSecretKey) return;
 
     for (const dep of pending) {
       const ageMs = now - dep.createdAt;

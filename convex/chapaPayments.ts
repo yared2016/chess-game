@@ -159,7 +159,7 @@ export const getByTxRef = internalMutation({
  * Security: clerkId is verified server-side by Clerk auth() before this call.
  * The amount/currency are server-controlled by the API route.
  */
-export const createPendingFromServer = mutation({
+export const createPendingFromServer = internalMutation({
   args: {
     clerkId: v.optional(v.string()),
     txRef: v.string(),
@@ -239,7 +239,7 @@ export const createPendingFromServer = mutation({
  * Finalize a payment — callable from the verify API route via
  * ConvexHttpClient with the user's Convex auth token or clerkId.
  */
-export const finalizeFromServer = mutation({
+export const finalizeFromServer = internalMutation({
   args: {
     clerkId: v.optional(v.string()),
     txRef: v.string(),
@@ -334,7 +334,7 @@ export const finalizeFromServer = mutation({
  * Security: validates the CHAPA_WEBHOOK_SECRET env var against the provided
  * webhookSecret argument.
  */
-export const finalizeFromCallback = mutation({
+export const finalizeFromCallback = internalMutation({
   args: {
     txRef: v.string(),
     status: vChapaPaymentStatus,
@@ -482,17 +482,11 @@ export const myPaymentsPaginated = query({
   },
 });
 
-/** Get single payment by txRef — for the return page verification display. */
+/** Get single payment by txRef — for the authenticated return page display. */
 export const getMyPaymentByTxRef = query({
-  args: { txRef: v.string(), clerkId: v.optional(v.string()) },
+  args: { txRef: v.string() },
   handler: async (ctx, args) => {
-    let player = await optionalPlayer(ctx);
-    if (!player && args.clerkId) {
-      player = await ctx.db
-        .query("players")
-        .withIndex("by_clerkId", (q) => q.eq("clerkId", args.clerkId!))
-        .first();
-    }
+    const player = await optionalPlayer(ctx);
     if (!player) return null;
     const payment = await ctx.db
       .query("chapaPayments")

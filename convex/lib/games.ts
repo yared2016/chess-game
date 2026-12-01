@@ -16,6 +16,7 @@ import {
 } from "./constants";
 import { aiRatingDelta, applyDelta, onlineRatings, type Score } from "./elo";
 import { postLedgerEntry } from "../ledger";
+import { resolvePlatformCommissionPlayer } from "./auth";
 
 export type ViewerRole = "white" | "black" | "local" | "spectator";
 export type TerminalGameStatus =
@@ -187,6 +188,68 @@ function scoreFor(colour: Colour, winner: Winner): Score {
  *  - `mode === "local"` and `opts.skipRatings` skip BOTH: pass-and-play never counts
  *    (FR-21b), and neither does a game both sides walked away from.
  */
+async function creditPlatformCommission(
+  ctx: MutationCtx,
+  gameId: Id<"games">,
+  commissionSantims: number,
+  idempotencyKey: string,
+  description: string,
+  now: number,
+): Promise<void> {
+  if (commissionSantims <= 0) return;
+  const adminPlayer = await resolvePlatformCommissionPlayer(ctx);
+  if (!adminPlayer) return;
+
+  let adminWallet = await ctx.db
+    .query("wallets")
+    .withIndex("by_userId", (q) => q.eq("userId", adminPlayer._id))
+    .unique();
+
+  if (!adminWallet) {
+    const adminWalletId = await ctx.db.insert("wallets", {
+      userId: adminPlayer._id,
+      availableBalance: 0,
+      availableSantims: 0,
+      lockedBalance: 0,
+      lockedSantims: 0,
+      totalDeposited: 0,
+      totalWithdrawn: 0,
+      totalWon: 0,
+      totalLost: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+    adminWallet = await ctx.db.get(adminWalletId);
+  }
+  if (!adminWallet) return;
+
+  const avail =
+    adminWallet.availableSantims ?? Math.round(adminWallet.availableBalance * 100);
+  const locked =
+    adminWallet.lockedSantims ?? Math.round(adminWallet.lockedBalance * 100);
+  const newAvail = avail + commissionSantims;
+
+  await postLedgerEntry(ctx, {
+    userId: adminPlayer._id,
+    walletId: adminWallet._id,
+    entryType: "platform_commission",
+    amountSantims: commissionSantims,
+    balanceAfterSantims: newAvail,
+    lockedAfterSantims: locked,
+    referenceType: "match",
+    referenceId: String(gameId),
+    idempotencyKey,
+    description,
+    now,
+  });
+
+  await ctx.db.patch(adminWallet._id, {
+    availableSantims: newAvail,
+    availableBalance: newAvail / 100,
+    updatedAt: now,
+  });
+}
+
 export async function finalizeGame(
   ctx: MutationCtx,
   game: Doc<"games">,
@@ -207,36 +270,47 @@ export async function finalizeGame(
   const stake = game.stake ?? 0;
   if (stake > 0 && !game.escrowSettled) {
     if (end.winner === "draw") {
-      // Draw: refund both players, no commission
+      // Mutual draw agreements return 95% per stake (5% platform fee each = 10% of one stake);
+      // Ordinary chess draws (stalemate, repetition, 50-move, insufficient) return 100% (0% fee).
       if (game.whiteId !== null && game.blackId !== null) {
         const stakeSantims = Math.round(stake * 100);
+        const isMutualAgreement = end.endReason === "agreement";
+        const perPlayerCommissionSantims = isMutualAgreement
+          ? Math.round(stakeSantims * 0.05)
+          : 0;
+        const refundSantims = stakeSantims - perPlayerCommissionSantims;
+        const commissionSantims = perPlayerCommissionSantims * 2;
+        const refundDesc = isMutualAgreement
+          ? `Mutual draw refund (95% of ${stake} ETB stake)`
+          : "Match draw refund";
 
-        // Draw refund for white wallet
-        const whiteWallet = await ctx.db
-          .query("wallets")
-          .withIndex("by_userId", (q) => q.eq("userId", game.whiteId!))
-          .unique();
-        if (whiteWallet) {
-          const avail = whiteWallet.availableSantims ?? Math.round(whiteWallet.availableBalance * 100);
-          const locked = whiteWallet.lockedSantims ?? Math.round(whiteWallet.lockedBalance * 100);
-          const newAvail = avail + stakeSantims;
+        for (const playerId of [game.whiteId, game.blackId]) {
+          const wallet = await ctx.db
+            .query("wallets")
+            .withIndex("by_userId", (q) => q.eq("userId", playerId))
+            .unique();
+          if (!wallet) continue;
+
+          const avail = wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
+          const locked = wallet.lockedSantims ?? Math.round(wallet.lockedBalance * 100);
+          const newAvail = avail + refundSantims;
           const newLocked = Math.max(0, locked - stakeSantims);
 
           await postLedgerEntry(ctx, {
-            userId: game.whiteId,
-            walletId: whiteWallet._id,
+            userId: playerId,
+            walletId: wallet._id,
             entryType: "match_unlock",
-            amountSantims: stakeSantims,
+            amountSantims: refundSantims,
             balanceAfterSantims: newAvail,
             lockedAfterSantims: newLocked,
             referenceType: "match",
             referenceId: String(game._id),
-            idempotencyKey: `draw_refund_${game.whiteId}_${game._id}`,
-            description: "Match draw refund",
+            idempotencyKey: `draw_refund_${playerId}_${game._id}`,
+            description: refundDesc,
             now,
           });
 
-          await ctx.db.patch(whiteWallet._id, {
+          await ctx.db.patch(wallet._id, {
             availableSantims: newAvail,
             availableBalance: newAvail / 100,
             lockedSantims: newLocked,
@@ -245,38 +319,22 @@ export async function finalizeGame(
           });
         }
 
-        // Draw refund for black wallet
-        const blackWallet = await ctx.db
-          .query("wallets")
-          .withIndex("by_userId", (q) => q.eq("userId", game.blackId!))
-          .unique();
-        if (blackWallet) {
-          const avail = blackWallet.availableSantims ?? Math.round(blackWallet.availableBalance * 100);
-          const locked = blackWallet.lockedSantims ?? Math.round(blackWallet.lockedBalance * 100);
-          const newAvail = avail + stakeSantims;
-          const newLocked = Math.max(0, locked - stakeSantims);
+        if (commissionSantims > 0) {
+          await ctx.db.insert("commissions", {
+            gameId: game._id,
+            amount: commissionSantims / 100,
+            transferred: false,
+            createdAt: now,
+          });
 
-          await postLedgerEntry(ctx, {
-            userId: game.blackId,
-            walletId: blackWallet._id,
-            entryType: "match_unlock",
-            amountSantims: stakeSantims,
-            balanceAfterSantims: newAvail,
-            lockedAfterSantims: newLocked,
-            referenceType: "match",
-            referenceId: String(game._id),
-            idempotencyKey: `draw_refund_${game.blackId}_${game._id}`,
-            description: "Match draw refund",
+          await creditPlatformCommission(
+            ctx,
+            game._id,
+            commissionSantims,
+            `platform_commission_draw_${game._id}`,
+            `Mutual draw commission for game ${game._id} (${commissionSantims / 100} ETB)`,
             now,
-          });
-
-          await ctx.db.patch(blackWallet._id, {
-            availableSantims: newAvail,
-            availableBalance: newAvail / 100,
-            lockedSantims: newLocked,
-            lockedBalance: newLocked / 100,
-            updatedAt: now,
-          });
+          );
         }
       }
     } else {
@@ -364,68 +422,15 @@ export async function finalizeGame(
           createdAt: now,
         });
 
-        // 4. Credit commission directly to Admin's wallet balance with ledger record
-        if (commissionSantims > 0) {
-          const adminClerkId = process.env.ADMIN_CLERK_ID;
-          let adminPlayer = adminClerkId
-            ? await ctx.db
-                .query("players")
-                .withIndex("by_clerkId", (q) => q.eq("clerkId", adminClerkId))
-                .unique()
-            : null;
-
-          if (!adminPlayer) {
-            adminPlayer = await ctx.db.query("players").order("asc").first();
-          }
-
-          if (adminPlayer) {
-            let adminWallet = await ctx.db
-              .query("wallets")
-              .withIndex("by_userId", (q) => q.eq("userId", adminPlayer._id))
-              .unique();
-
-            if (!adminWallet) {
-              const adminWalletId = await ctx.db.insert("wallets", {
-                userId: adminPlayer._id,
-                availableBalance: commissionSantims / 100,
-                availableSantims: commissionSantims,
-                lockedBalance: 0,
-                lockedSantims: 0,
-                totalDeposited: 0,
-                totalWithdrawn: 0,
-                totalWon: 0,
-                totalLost: 0,
-                createdAt: now,
-                updatedAt: now,
-              });
-              adminWallet = (await ctx.db.get(adminWalletId))!;
-            } else {
-              const avail = adminWallet.availableSantims ?? Math.round(adminWallet.availableBalance * 100);
-              const locked = adminWallet.lockedSantims ?? Math.round(adminWallet.lockedBalance * 100);
-              const newAvail = avail + commissionSantims;
-
-              await postLedgerEntry(ctx, {
-                userId: adminPlayer._id,
-                walletId: adminWallet._id,
-                entryType: "platform_commission",
-                amountSantims: commissionSantims,
-                balanceAfterSantims: newAvail,
-                lockedAfterSantims: locked,
-                referenceType: "match",
-                referenceId: String(game._id),
-                idempotencyKey: `platform_commission_${game._id}`,
-                description: `Match commission for game ${game._id} (${commissionSantims / 100} ETB)`,
-                now,
-              });
-
-              await ctx.db.patch(adminWallet._id, {
-                availableSantims: newAvail,
-                availableBalance: newAvail / 100,
-                updatedAt: now,
-              });
-            }
-          }
-        }
+        // 4. Credit commission strictly to platform owner/admin wallet with ledger record
+        await creditPlatformCommission(
+          ctx,
+          game._id,
+          commissionSantims,
+          `platform_commission_${game._id}`,
+          `Match commission for game ${game._id} (${commissionSantims / 100} ETB)`,
+          now,
+        );
       }
     }
     // Mark escrow as settled
@@ -436,9 +441,110 @@ export async function finalizeGame(
   if (game.mode === "local") return;
   if (game.mode === "online") {
     await finalizeOnline(ctx, game, end.winner, now, game.rated);
+    await settleTournamentMatchOnGameEnd(ctx, game._id, end.winner, now);
   } else if (game.mode === "ai") {
     await finalizeAi(ctx, game, end.winner, now, game.rated);
   }
+}
+
+async function settleTournamentMatchOnGameEnd(
+  ctx: MutationCtx,
+  gameId: Id<"games">,
+  winner: Winner,
+  now: number,
+): Promise<void> {
+  const match = await ctx.db
+    .query("tournamentMatches")
+    .withIndex("by_gameId", (q) => q.eq("gameId", gameId))
+    .first();
+  if (!match || match.status === "completed") return;
+
+  const [whitePart, blackPart] = await Promise.all([
+    ctx.db
+      .query("tournamentParticipants")
+      .withIndex("by_tournamentId_and_playerId", (q) =>
+        q.eq("tournamentId", match.tournamentId).eq("playerId", match.whiteId),
+      )
+      .first(),
+    ctx.db
+      .query("tournamentParticipants")
+      .withIndex("by_tournamentId_and_playerId", (q) =>
+        q.eq("tournamentId", match.tournamentId).eq("playerId", match.blackId),
+      )
+      .first(),
+  ]);
+
+  const isDraw = winner === "draw";
+  const whiteWon = winner === "w";
+  const blackWon = winner === "b";
+  let pointsWhite = 0;
+  let pointsBlack = 0;
+
+  if (whitePart) {
+    if (whiteWon) {
+      pointsWhite = whitePart.streak >= 2 ? 3 : 2;
+      await ctx.db.patch(whitePart._id, {
+        score: whitePart.score + pointsWhite,
+        gamesPlayed: whitePart.gamesPlayed + 1,
+        wins: whitePart.wins + 1,
+        streak: whitePart.streak + 1,
+        activeGameId: undefined,
+      });
+    } else if (isDraw) {
+      pointsWhite = 1;
+      await ctx.db.patch(whitePart._id, {
+        score: whitePart.score + 1,
+        gamesPlayed: whitePart.gamesPlayed + 1,
+        draws: whitePart.draws + 1,
+        streak: 0,
+        activeGameId: undefined,
+      });
+    } else {
+      await ctx.db.patch(whitePart._id, {
+        gamesPlayed: whitePart.gamesPlayed + 1,
+        losses: whitePart.losses + 1,
+        streak: 0,
+        activeGameId: undefined,
+      });
+    }
+  }
+
+  if (blackPart) {
+    if (blackWon) {
+      pointsBlack = blackPart.streak >= 2 ? 3 : 2;
+      await ctx.db.patch(blackPart._id, {
+        score: blackPart.score + pointsBlack,
+        gamesPlayed: blackPart.gamesPlayed + 1,
+        wins: blackPart.wins + 1,
+        streak: blackPart.streak + 1,
+        activeGameId: undefined,
+      });
+    } else if (isDraw) {
+      pointsBlack = 1;
+      await ctx.db.patch(blackPart._id, {
+        score: blackPart.score + 1,
+        gamesPlayed: blackPart.gamesPlayed + 1,
+        draws: blackPart.draws + 1,
+        streak: 0,
+        activeGameId: undefined,
+      });
+    } else {
+      await ctx.db.patch(blackPart._id, {
+        gamesPlayed: blackPart.gamesPlayed + 1,
+        losses: blackPart.losses + 1,
+        streak: 0,
+        activeGameId: undefined,
+      });
+    }
+  }
+
+  await ctx.db.patch(match._id, {
+    status: "completed",
+    winnerId: whiteWon ? match.whiteId : blackWon ? match.blackId : null,
+    pointsWhite,
+    pointsBlack,
+    completedAt: now,
+  });
 }
 
 async function finalizeOnline(

@@ -1,21 +1,39 @@
+import type { Metadata } from "next";
 import { PolicyViewer, LegalSection } from "@/components/legal/policy-viewer";
+import { JsonLd, buildBreadcrumbSchema } from "@/components/seo/json-ld";
+import { buildPublicMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = buildPublicMetadata({
+  title: "ETB Payment & Net Withdrawal Guarantee Policy",
+  description:
+    "Official Abay Chess payment policy: zero deposit and withdrawal markup, 100% Net Withdrawal Guarantee, and verified Telebirr and CBE transfer tariff schedules.",
+  path: "/legal/payments",
+});
 
 export default function PaymentPolicyPage() {
   return (
-    <PolicyViewer
+    <>
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Legal Center", path: "/legal" },
+          { name: "Payment & Payout Policy", path: "/legal/payments" },
+        ])}
+      />
+      <PolicyViewer
       title="Payment & Payout Policy"
       effectiveDate="November 1, 2026"
       description="Official disclosure of Ethiopian payment channels, pass-through fee schedules, the 100% Net Withdrawal Guarantee, and withdrawal requirements."
     >
       <LegalSection number="1." title="Zero Platform Markup Principle">
         <p>
-          1.1. <strong className="text-foreground">Zero Deposit Markup:</strong> Abay Chess levies **0.00 ETB** on all incoming player deposits.
+          1.1. <strong className="text-foreground">Zero Deposit Markup:</strong> Abay Chess levies <strong className="text-foreground">0.00 ETB</strong> on all incoming player deposits.
         </p>
         <p>
-          1.2. <strong className="text-foreground">Zero Withdrawal Markup:</strong> Abay Chess levies **0.00 ETB** internal markup on player payouts.
+          1.2. <strong className="text-foreground">Zero Withdrawal Markup:</strong> Abay Chess levies <strong className="text-foreground">0.00 ETB</strong> internal markup on player payouts.
         </p>
         <p>
-          1.3. Platform operating revenue is generated exclusively through a 10% commission rake on decisive winning match pots.
+          1.3. Platform operating revenue is generated through a 10% commission on decisive match pots (winner receives 90% of the combined pot) and a 5% fee on each original stake for mutually agreed draws (each player receives 95% refund; platform retains 10% of one stake). Ordinary chess-rule draws (stalemate, threefold repetition, 50-move rule, insufficient material) receive 100% refund with 0% commission.
         </p>
       </LegalSection>
 
@@ -139,18 +157,19 @@ export default function PaymentPolicyPage() {
 
       <LegalSection number="4." title="Withdrawal Minimums & First-Time Player Eligibility">
         <p>
-          4.1. <strong className="text-foreground">Minimum Withdrawal Limit:</strong> Standard ordinary withdrawals require a minimum requested amount of **100.00 ETB (10,000 santims)**.
+          4.1. <strong className="text-foreground">Minimum Withdrawal Limit:</strong> Standard ordinary withdrawals require a minimum requested amount of <strong className="text-foreground">100.00 ETB (10,000 santims)</strong>.
         </p>
         <p>
           4.2. <strong className="text-foreground">Account Closure Exception:</strong> If your total legitimate wallet balance is below 100.00 ETB, you may execute an account closure withdrawal for your entire remaining balance.
         </p>
         <p>
-          4.3. <strong className="text-foreground">First-Time Withdrawal Rule:</strong> To prevent money laundering and collusive cashout abuse, players must successfully complete at least **three (3) legitimate, non-abandoned chess matches** prior to their first withdrawal. Your deposited funds remain 100% safe and are never forfeited.
+          4.3. <strong className="text-foreground">First-Time Withdrawal Rule:</strong> To prevent money laundering and collusive cashout abuse, players must successfully complete at least <strong className="text-foreground">three (3) legitimate, non-abandoned chess matches</strong> prior to their first withdrawal. Your deposited funds remain 100% safe and are never forfeited.
         </p>
         <p>
           4.4. <strong className="text-foreground">High-Value Withdrawals (&gt; 2,000 ETB):</strong> Withdrawals exceeding 2,000.00 ETB trigger mandatory operational review with an SLA of up to 6 hours during daytime (08:00–20:00 EAT) and up to 12 hours overnight. Standard withdrawals are processed in 1–2 hours.
         </p>
       </LegalSection>
     </PolicyViewer>
+    </>
   );
 }

@@ -12,15 +12,15 @@ export interface ExportableTransaction {
   description: string;
 }
 
-export function exportTransactionsToCsv(
-  transactions: ExportableTransaction[],
-  filename = `chessarena-transactions-${new Date().toISOString().slice(0, 10)}.csv`
-) {
-  if (!transactions || transactions.length === 0) {
-    alert("No transactions available to export for this period.");
-    return;
-  }
+const FORMULA_TRIGGER_RE = /^[\s\u0000-\u001f]*[=+\-@\t\r]/;
 
+export function sanitizeCsvCell(raw: string | number | null | undefined): string {
+  const str = raw == null ? "" : String(raw);
+  const safe = FORMULA_TRIGGER_RE.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function buildTransactionsCsv(transactions: ExportableTransaction[]): string {
   const headers = [
     "Date & Time",
     "Type",
@@ -39,19 +39,31 @@ export function exportTransactionsToCsv(
       timeStyle: "short",
     });
     return [
-      `"${dateStr}"`,
-      `"${t.type}"`,
+      sanitizeCsvCell(dateStr),
+      sanitizeCsvCell(t.type),
       t.amountEtb.toFixed(2),
       t.feeEtb ? t.feeEtb.toFixed(2) : "0.00",
       t.netEtb.toFixed(2),
-      `"${t.status}"`,
-      `"${t.method}"`,
-      `"${t.reference}"`,
-      `"${(t.description || "").replace(/"/g, '""')}"`,
+      sanitizeCsvCell(t.status),
+      sanitizeCsvCell(t.method),
+      sanitizeCsvCell(t.reference),
+      sanitizeCsvCell(t.description || ""),
     ].join(",");
   });
 
-  const csvContent = [headers.join(","), ...rows].join("\r\n");
+  return [headers.join(","), ...rows].join("\r\n");
+}
+
+export function exportTransactionsToCsv(
+  transactions: ExportableTransaction[],
+  filename = `abaychess-transactions-${new Date().toISOString().slice(0, 10)}.csv`,
+) {
+  if (!transactions || transactions.length === 0) {
+    alert("No transactions available to export for this period.");
+    return;
+  }
+
+  const csvContent = buildTransactionsCsv(transactions);
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

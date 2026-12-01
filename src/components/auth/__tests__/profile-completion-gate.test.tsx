@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   authenticated: true,
   isLoading: false,
-  me: null as any,
+  me: null as { _id: string; username: string; profileCompleted: boolean } | null | undefined,
   pathname: "/play",
   replace: vi.fn(),
 }));

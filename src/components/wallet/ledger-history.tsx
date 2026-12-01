@@ -25,10 +25,9 @@ import { formatEtb } from "@/lib/payments/money";
 export function LedgerHistory() {
   const { isAuthenticated } = useConvexAuth();
   const pagination = useCursorPagination("wallet-raw-ledger");
-  const queryFn = api.ledger?.myLedgerPaginated as any;
   const entriesPage = useQuery(
-    queryFn ?? "skip",
-    isAuthenticated && queryFn
+    api.ledger.myLedgerPaginated,
+    isAuthenticated
       ? { cursor: pagination.cursor, page: pagination.page, pageSize: 10 }
       : "skip"
   );
@@ -59,7 +58,7 @@ export function LedgerHistory() {
       </div>
 
       <div className="divide-y divide-border/60">
-        {entries.map((entry: any) => {
+        {entries.map((entry) => {
           const isCredit =
             entry.entryType === "deposit_credit" ||
             entry.entryType === "match_payout" ||

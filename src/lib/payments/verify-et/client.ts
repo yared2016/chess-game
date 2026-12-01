@@ -29,12 +29,19 @@ export interface VerifyEtResult {
 }
 
 // Beneficiary account reference info for Abay Chess
-export const OFFICIAL_RECEIVER_NAME = "Yared Tekleye";
-export const OFFICIAL_RECEIVER_PHONE = "0987678228";
-export const OFFICIAL_CBE_ACCOUNT =
-  process.env.NEXT_PUBLIC_CBE_ACCOUNT || "1000456789123";
-export const OFFICIAL_CBE_BIRR_NUMBER =
-  process.env.NEXT_PUBLIC_CBE_BIRR_ACCOUNT || "0987678228";
+import {
+  OFFICIAL_CBE_ACCOUNT,
+  OFFICIAL_CBE_BIRR_NUMBER,
+  OFFICIAL_RECEIVER_NAME,
+  OFFICIAL_RECEIVER_PHONE,
+} from "../public-accounts";
+
+export {
+  OFFICIAL_CBE_ACCOUNT,
+  OFFICIAL_CBE_BIRR_NUMBER,
+  OFFICIAL_RECEIVER_NAME,
+  OFFICIAL_RECEIVER_PHONE,
+};
 
 export function getVerifyEtApiKey(): string {
   const apiKey = process.env.VERIFY_ET_API_KEY;

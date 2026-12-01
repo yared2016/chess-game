@@ -10,6 +10,7 @@ import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 crons.interval("pair queued players", { seconds: 5 }, internal.queue.pair, {});
+crons.interval("expire stale challenges", { minutes: 1 }, internal.challenges.expireStale, {});
 crons.interval("sweep abandoned games", { seconds: 20 }, internal.games.sweepAbandoned, {});
 // Split out of the sweep on purpose: it reads the hot end of the games index and
 // is therefore the pass that gets retried, which must never stall abandonment.

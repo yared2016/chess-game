@@ -5,6 +5,7 @@ import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { describeConvexError } from "@/lib/errors";
 import {
   ArrowDownLeft,
   Building2,
@@ -18,14 +19,14 @@ export function WithdrawFlow() {
   const { isAuthenticated } = useConvexAuth();
   const [step, setStep] = useState<"form" | "status">("form");
   const [amount, setAmount] = useState("");
-  const [payoutMethod, setPayoutMethod] = useState<"telebirr" | "cbe_bank" | "cbe_birr">("telebirr");
+  const [payoutMethod, setPayoutMethod] = useState<"telebirr" | "cbe_bank">("telebirr");
   const [payoutAccount, setPayoutAccount] = useState("");
   const [accountHolderName, setAccountHolderName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const balance = useQuery(api.wallets.getBalance, isAuthenticated ? {} : "skip");
   const eligibility = useQuery(
-    (api as any)["financial/eligibility"].getMyWithdrawalEligibility,
+    api.financial.eligibility.getMyWithdrawalEligibility,
     isAuthenticated ? {} : "skip"
   );
   const requestWithdrawal = useMutation(api.withdrawals.request);
@@ -88,18 +89,14 @@ export function WithdrawFlow() {
       setStep("status");
       toast.success("Withdrawal request submitted successfully");
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Withdrawal request failed");
+      toast.error(describeConvexError(error, "Withdrawal request failed"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const channelLabel =
-    payoutMethod === "telebirr"
-      ? "Telebirr"
-      : payoutMethod === "cbe_bank"
-        ? "CBE Bank"
-        : "CBE Birr";
+    payoutMethod === "telebirr" ? "Telebirr" : "CBE Bank";
 
   if (step === "status") {
     return (
@@ -174,7 +171,7 @@ export function WithdrawFlow() {
           <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Select Payout Method
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setPayoutMethod("telebirr")}
@@ -198,18 +195,6 @@ export function WithdrawFlow() {
             >
               <Building2 className="size-4" />
               CBE Bank
-            </button>
-            <button
-              type="button"
-              onClick={() => setPayoutMethod("cbe_birr")}
-              className={`flex items-center justify-center gap-2 rounded-xl border p-3 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                payoutMethod === "cbe_birr"
-                  ? "border-primary bg-primary/10 text-primary shadow-sm"
-                  : "border-border bg-muted/30 text-muted-foreground hover:bg-muted/60"
-              }`}
-            >
-              <Smartphone className="size-4" />
-              CBE Birr
             </button>
           </div>
         </div>

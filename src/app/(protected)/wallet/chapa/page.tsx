@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: "Payment Gateway Paused | Abay Chess",
+  title: "Payment Gateway Paused",
   description: "Direct manual transfer via Telebirr and CBE is active.",
 };
 
@@ -20,7 +20,7 @@ export default function ChapaPaymentPage() {
           Online Gateway Paused
         </h1>
         <p className="text-xs text-muted-foreground leading-relaxed">
-          Automated online payment gateway checkout is currently disabled. Please use our direct transfer methods (Telebirr, CBE Bank, CBE Birr) with manual receipt verification from your wallet.
+          Automated online payment gateway checkout is currently disabled. Please use our direct transfer methods (Telebirr, CBE Bank) with manual receipt verification from your wallet.
         </p>
       </div>
 

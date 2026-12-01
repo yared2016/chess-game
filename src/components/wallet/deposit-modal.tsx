@@ -25,25 +25,20 @@ import {
   AlertCircle,
   RefreshCw,
 } from "lucide-react";
+import {
+  OFFICIAL_BENEFICIARY_LABEL as BENEFICIARY_NAME,
+  OFFICIAL_CBE_ACCOUNT as CBE_ACCOUNT,
+  OFFICIAL_RECEIVER_PHONE as TELEBIRR_NUMBER,
+} from "@/lib/payments/public-accounts";
 
 interface DepositModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const BENEFICIARY_NAME = "Abay Chess / Yared Tekleye";
-const TELEBIRR_NUMBER =
-  process.env.NEXT_PUBLIC_TELEBIRR_ACCOUNT ||
-  process.env.NEXT_PUBLIC_TELEBIRR_MERCHANT_ID ||
-  "0987678228";
-const CBE_ACCOUNT =
-  process.env.NEXT_PUBLIC_CBE_ACCOUNT || "1000456789123";
-const CBE_BIRR_NUMBER =
-  process.env.NEXT_PUBLIC_CBE_BIRR_ACCOUNT || "0987678228";
-
 const PRESET_AMOUNTS = [100, 250, 500, 1000, 2500, 5000];
 
-type PaymentChannel = "telebirr" | "cbe_bank" | "cbe_birr";
+type PaymentChannel = "telebirr" | "cbe_bank";
 type VerificationMode = "instant" | "manual";
 
 function cleanErrorMessage(err: unknown): string {
@@ -176,18 +171,10 @@ export function DepositModal({ isOpen, onClose }: DepositModalProps) {
   };
 
   const channelLabel =
-    paymentMethod === "telebirr"
-      ? "Telebirr"
-      : paymentMethod === "cbe_bank"
-        ? "CBE Bank Account"
-        : "CBE Birr";
+    paymentMethod === "telebirr" ? "Telebirr" : "CBE Bank Account";
 
   const recipientAccount =
-    paymentMethod === "telebirr"
-      ? TELEBIRR_NUMBER
-      : paymentMethod === "cbe_bank"
-        ? CBE_ACCOUNT
-        : CBE_BIRR_NUMBER;
+    paymentMethod === "telebirr" ? TELEBIRR_NUMBER : CBE_ACCOUNT;
 
   // ---------------------------------------------------------------------------
   // INSTANT VERIFICATION (Verify.et)
@@ -387,7 +374,7 @@ export function DepositModal({ isOpen, onClose }: DepositModalProps) {
                   <span>Deposit Funds</span>
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  Telebirr, CBE Bank Account &amp; CBE Birr
+                  Telebirr &amp; CBE Bank Account
                 </p>
               </div>
             </div>
@@ -455,7 +442,7 @@ export function DepositModal({ isOpen, onClose }: DepositModalProps) {
                     <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block mb-2">
                       1. Select Payment Method
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setPaymentMethod("telebirr")}
@@ -481,21 +468,7 @@ export function DepositModal({ isOpen, onClose }: DepositModalProps) {
                       >
                         <Building2 className="size-5 text-primary" />
                         <span className="text-xs font-bold text-foreground">CBE Bank</span>
-                        <span className="text-[10px] text-muted-foreground">CBE Birr/App</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod("cbe_birr")}
-                        className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-2xl border transition-all text-center cursor-pointer ${
-                          paymentMethod === "cbe_birr"
-                            ? "border-amber-500 bg-amber-500/10 text-foreground ring-1 ring-amber-500/30"
-                            : "border-border bg-muted/20 hover:bg-muted/40 text-muted-foreground"
-                        }`}
-                      >
-                        <Smartphone className="size-5 text-amber-500" />
-                        <span className="text-xs font-bold text-foreground">CBE Birr</span>
-                        <span className="text-[10px] text-muted-foreground">Mobile wallet</span>
+                        <span className="text-[10px] text-muted-foreground">Bank transfer</span>
                       </button>
                     </div>
                   </div>
@@ -848,7 +821,7 @@ export function DepositModal({ isOpen, onClose }: DepositModalProps) {
                     <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block mb-2">
                       1. Select Payment Method
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setPaymentMethod("telebirr")}
@@ -875,20 +848,6 @@ export function DepositModal({ isOpen, onClose }: DepositModalProps) {
                         <Building2 className="size-5 text-primary" />
                         <span className="text-xs font-bold text-foreground">CBE Bank</span>
                         <span className="text-[10px] text-muted-foreground">Bank account</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod("cbe_birr")}
-                        className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border transition-all text-center cursor-pointer ${
-                          paymentMethod === "cbe_birr"
-                            ? "border-amber-500 bg-amber-500/10 text-foreground ring-1 ring-amber-500/30"
-                            : "border-border bg-muted/20 hover:bg-muted/40 text-muted-foreground"
-                        }`}
-                      >
-                        <Smartphone className="size-5 text-amber-500" />
-                        <span className="text-xs font-bold text-foreground">CBE Birr</span>
-                        <span className="text-[10px] text-muted-foreground">Mobile wallet</span>
                       </button>
                     </div>
                   </div>

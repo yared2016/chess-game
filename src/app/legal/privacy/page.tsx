@@ -1,8 +1,26 @@
+import type { Metadata } from "next";
 import { PolicyViewer, LegalSection } from "@/components/legal/policy-viewer";
+import { JsonLd, buildBreadcrumbSchema } from "@/components/seo/json-ld";
+import { buildPublicMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = buildPublicMetadata({
+  title: "Privacy Policy & Payment Data Protection",
+  description:
+    "Learn how Abay Chess collects, masks, encrypts, and audits player identity, fair-play telemetry, and Telebirr/CBE payment details.",
+  path: "/legal/privacy",
+});
 
 export default function PrivacyPolicyPage() {
   return (
-    <PolicyViewer
+    <>
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Legal Center", path: "/legal" },
+          { name: "Privacy Policy", path: "/legal/privacy" },
+        ])}
+      />
+      <PolicyViewer
       title="Privacy Policy"
       effectiveDate="November 1, 2026"
       description="How Abay Chess collects, protects, isolates, and audits player identification and financial information in compliance with Ethiopian privacy and data safeguarding directives."
@@ -64,5 +82,6 @@ export default function PrivacyPolicyPage() {
         </p>
       </LegalSection>
     </PolicyViewer>
+    </>
   );
 }

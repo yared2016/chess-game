@@ -4,6 +4,11 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import {
+  OFFICIAL_BENEFICIARY_LABEL as BENEFICIARY_NAME,
+  OFFICIAL_CBE_ACCOUNT as CBE_ACCOUNT,
+  OFFICIAL_RECEIVER_PHONE as TELEBIRR_NUMBER,
+} from "@/lib/payments/public-accounts";
 import { toast } from "sonner";
 import {
   ArrowUpRight,
@@ -20,11 +25,6 @@ import {
   X,
 } from "lucide-react";
 
-const BENEFICIARY_NAME = "Abay Chess / Yared Tekleye";
-const TELEBIRR_NUMBER = process.env.NEXT_PUBLIC_TELEBIRR_ACCOUNT || process.env.NEXT_PUBLIC_TELEBIRR_MERCHANT_ID || "0987678228";
-const CBE_ACCOUNT = process.env.NEXT_PUBLIC_CBE_ACCOUNT || "1000456789123";
-const CBE_BIRR_NUMBER = process.env.NEXT_PUBLIC_CBE_BIRR_ACCOUNT || "0987678228";
-
 export function DepositFlow() {
   const [step, setStep] = useState<"amount" | "payment" | "status">("amount");
   const [amountInput, setAmountInput] = useState<string>("100");
@@ -32,7 +32,7 @@ export function DepositFlow() {
   const [depositCode, setDepositCode] = useState<string>("");
 
   // Payment details
-  const [paymentMethod, setPaymentMethod] = useState<"telebirr" | "cbe_bank" | "cbe_birr">("telebirr");
+  const [paymentMethod, setPaymentMethod] = useState<"telebirr" | "cbe_bank">("telebirr");
   const [fullName, setFullName] = useState<string>("");
   const [senderPhone, setSenderPhone] = useState<string>("");
   const [transactionRef, setTransactionRef] = useState<string>("");
@@ -132,11 +132,7 @@ export function DepositFlow() {
       const storageId = json.storageId;
 
       const channelName =
-        paymentMethod === "telebirr"
-          ? "Telebirr"
-          : paymentMethod === "cbe_bank"
-            ? "CBE Bank"
-            : "CBE Birr";
+        paymentMethod === "telebirr" ? "Telebirr" : "CBE Bank";
       const formattedSenderInfo = `Method: ${channelName} | Name: ${fullName.trim()} | Phone: ${senderPhone.trim()}`;
 
       // 2. Create deposit atomically with screenshot, paymentMethod, and sender info
@@ -216,12 +212,12 @@ export function DepositFlow() {
 
         {/* Step-by-Step Payment Instructions */}
         <div className="space-y-4">
-          {/* Channel Selector: Telebirr vs CBE Bank vs CBE Birr */}
+          {/* Channel Selector: Telebirr vs CBE Bank */}
           <div>
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-2">
               1. Choose Payment Channel
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setPaymentMethod("telebirr")}
@@ -255,24 +251,6 @@ export function DepositFlow() {
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-bold text-foreground truncate">CBE Bank</div>
                   <div className="text-[11px] text-muted-foreground truncate">Bank Account</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("cbe_birr")}
-                className={`flex items-center gap-2.5 p-3 rounded-xl border transition-all text-left cursor-pointer ${
-                  paymentMethod === "cbe_birr"
-                    ? "border-amber-500 bg-amber-500/10 text-foreground ring-1 ring-amber-500/30"
-                    : "border-border bg-muted/20 hover:bg-muted/40 text-muted-foreground"
-                }`}
-              >
-                <div className="rounded-lg p-2 bg-amber-500/15 text-amber-500 shrink-0">
-                  <Smartphone className="size-4.5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-bold text-foreground truncate">CBE Birr</div>
-                  <div className="text-[11px] text-muted-foreground truncate">Mobile Wallet</div>
                 </div>
               </button>
             </div>
@@ -315,16 +293,12 @@ export function DepositFlow() {
                 <span className="text-[10px] text-muted-foreground block uppercase font-medium">
                   {paymentMethod === "telebirr"
                     ? "Telebirr Account / Phone"
-                    : paymentMethod === "cbe_bank"
-                      ? "CBE Account Number"
-                      : "CBE Birr Phone / Account"}
+                    : "CBE Account Number"}
                 </span>
                 <span className="text-sm sm:text-base font-black text-foreground font-mono truncate block">
                   {paymentMethod === "telebirr"
                     ? TELEBIRR_NUMBER
-                    : paymentMethod === "cbe_bank"
-                      ? CBE_ACCOUNT
-                      : CBE_BIRR_NUMBER}
+                    : CBE_ACCOUNT}
                 </span>
               </div>
               <Button
@@ -335,9 +309,7 @@ export function DepositFlow() {
                   const targetAcc =
                     paymentMethod === "telebirr"
                       ? TELEBIRR_NUMBER
-                      : paymentMethod === "cbe_bank"
-                        ? CBE_ACCOUNT
-                        : CBE_BIRR_NUMBER;
+                      : CBE_ACCOUNT;
                   handleCopy(
                     targetAcc,
                     "account",

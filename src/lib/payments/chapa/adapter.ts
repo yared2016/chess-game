@@ -1,6 +1,6 @@
 // src/lib/payments/chapa/adapter.ts — Chapa Adapter implementing PaymentProvider
 import crypto from "crypto";
-import { ChapaClient } from "./client";
+import { ChapaClient, type ChapaTransferPayload } from "./client";
 import {
   calculateDepositFee,
   calculateWithdrawalFee,
@@ -41,15 +41,11 @@ export class ChapaAdapter implements PaymentProvider {
     ) {
       this.client = clientOrConfig.client || new ChapaClient(clientOrConfig.secretKey);
       this.webhookSecret = clientOrConfig.webhookSecret || process.env.CHAPA_WEBHOOK_SECRET || "";
-      this.secretKey =
-        clientOrConfig.secretKey ||
-        process.env.CHAPA_SECRET_KEY ||
-        "CHASECK_TEST-7HfqijyE7K2Vuej6AKjDRpvN7cCt31hT";
+      this.secretKey = clientOrConfig.secretKey || process.env.CHAPA_SECRET_KEY || "";
     } else {
       this.client = (clientOrConfig as ChapaClient) || new ChapaClient();
       this.webhookSecret = webhookSecret || process.env.CHAPA_WEBHOOK_SECRET || "";
-      this.secretKey =
-        process.env.CHAPA_SECRET_KEY || "CHASECK_TEST-7HfqijyE7K2Vuej6AKjDRpvN7cCt31hT";
+      this.secretKey = process.env.CHAPA_SECRET_KEY || "";
     }
   }
 
@@ -228,7 +224,7 @@ export class ChapaAdapter implements PaymentProvider {
         req.accountHolderName.toLowerCase().includes("fail") ||
         req.accountNumber.endsWith("2233"); // 0900112233 is Chapa standard test fail account
 
-      const payload: any = {
+      const payload: ChapaTransferPayload = {
         account_name: req.accountHolderName,
         account_number: req.accountNumber,
         amount: String(req.amountEtb),
@@ -309,7 +305,7 @@ export class ChapaAdapter implements PaymentProvider {
 
       // Live mode response inspection
       if (res.status === "success" && res.data) {
-        const item: any = Array.isArray(res.data) ? res.data[0] : res.data;
+        const item = Array.isArray(res.data) ? res.data[0] : res.data;
         if (item) {
           const rawStatus = (item.status || "").toLowerCase();
           let status: TransferVerifyResult["status"] = "pending";
@@ -319,7 +315,7 @@ export class ChapaAdapter implements PaymentProvider {
           return {
             status,
             internalTransferRef: transferRef,
-            providerTransferId: item.id || item.chapa_transfer_id || transferRef,
+            providerTransferId: String(item.id || item.transfer_id || transferRef),
             amountEtb: item.amount ? parseFloat(String(item.amount)) : undefined,
             rawResponse: res as unknown as Record<string, unknown>,
           };

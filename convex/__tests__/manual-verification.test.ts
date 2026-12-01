@@ -1,27 +1,31 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { as, makeTest, signUp } from "./harness.setup";
 
 describe("Manual Receipt Verification & Financial Workflow", () => {
   async function setupAdmin(t: ReturnType<typeof makeTest>) {
     const admin = await signUp(t, "admin_verifier");
+    const adminClerkId = "user_admin_verifier_test";
     await t.run(async (ctx) => {
       await ctx.db.patch(admin.id, {
-        clerkId: "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki",
-        email: "yaredusk0@gmail.com",
+        clerkId: adminClerkId,
+        email: "verifier@abaychess-test.local",
+        adminRole: "owner",
       });
     });
     return {
       id: admin.id,
       identity: {
-        subject: "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki",
+        subject: adminClerkId,
+        email: "verifier@abaychess-test.local",
         nickname: "admin_verifier",
         pictureUrl: "https://img.clerk.com/admin_verifier.png",
       },
     };
   }
 
-  async function seedCompletedMatches(t: ReturnType<typeof makeTest>, playerId: any, count = 3) {
+  async function seedCompletedMatches(t: ReturnType<typeof makeTest>, playerId: Id<"players">, count = 3) {
     const opponent = await signUp(t, `opp_${Math.random().toString(36).substring(2, 7)}`);
     await t.run(async (ctx) => {
       for (let i = 0; i < count; i++) {
@@ -413,78 +417,156 @@ describe("Manual Receipt Verification & Financial Workflow", () => {
   });
 
   test("8. Verify.et automated payment verification credits exact amount and blocks mismatches/duplicates", async () => {
-    const t = makeTest();
-    const alice = await signUp(t, "alice_verify_et");
+    const prevWebhookSecret = process.env.VERIFY_ET_WEBHOOK_SECRET;
+    process.env.VERIFY_ET_WEBHOOK_SECRET = "test-verify-et-webhook-secret";
 
-    const dep = await as(t, alice).mutation(api.deposits.create, {
-      amount: 1500,
-      paymentMethod: "telebirr",
-      transactionReference: "TX_VERIFY_ET_1001",
-      verificationMethod: "verify_et",
-    });
+    try {
+      const t = makeTest();
+      const alice = await signUp(t, "alice_verify_et");
 
-    expect(dep.depositId).toBeDefined();
+      const dep = await as(t, alice).mutation(api.deposits.create, {
+        amount: 1500,
+        paymentMethod: "telebirr",
+        transactionReference: "TX_VERIFY_ET_1001",
+        verificationMethod: "verify_et",
+      });
 
-    // 1. Amount mismatch throws deposit-amount-mismatch
-    await expect(
-      as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
+      expect(dep.depositId).toBeDefined();
+
+      // 0a. Client call without webhookSecret is rejected (fail closed)
+      await expect(
+        as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
+          depositId: dep.depositId,
+          transactionReference: "TX_VERIFY_ET_1001",
+          verifiedAmount: 1500,
+          provider: "telebirr",
+        })
+      ).rejects.toThrow("unauthorized-server-call");
+
+      // 0b. Wrong webhookSecret is rejected
+      await expect(
+        as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
+          depositId: dep.depositId,
+          transactionReference: "TX_VERIFY_ET_1001",
+          verifiedAmount: 1500,
+          provider: "telebirr",
+          webhookSecret: "wrong-secret",
+        })
+      ).rejects.toThrow("unauthorized-server-call");
+
+      // 0c. uploadScreenshot refuses mutating transactionReference on verify_et deposits
+      await expect(
+        as(t, alice).mutation(api.deposits.uploadScreenshot, {
+          depositId: dep.depositId,
+          transactionReference: "TX_HIJACKED_REF",
+        })
+      ).rejects.toThrow("cannot-modify-verify-et-reference");
+
+      // 1. Amount mismatch throws deposit-amount-mismatch
+      await expect(
+        as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
+          depositId: dep.depositId,
+          transactionReference: "TX_VERIFY_ET_1001",
+          verifiedAmount: 1400, // mismatch
+          provider: "telebirr",
+          webhookSecret: "test-verify-et-webhook-secret",
+          clerkUserId: alice.identity.subject,
+        })
+      ).rejects.toThrow("deposit-amount-mismatch");
+
+      // 2. Successful exact credit
+      const creditRes = await as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
         depositId: dep.depositId,
         transactionReference: "TX_VERIFY_ET_1001",
-        verifiedAmount: 1400, // mismatch
-        provider: "telebirr",
-      })
-    ).rejects.toThrow("deposit-amount-mismatch");
-
-    // 2. Successful exact credit
-    const creditRes = await as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
-      depositId: dep.depositId,
-      transactionReference: "TX_VERIFY_ET_1001",
-      verifiedAmount: 1500,
-      provider: "telebirr",
-      senderName: "Alice Verify",
-      rawVerifyData: JSON.stringify({ verified: true, bank: "telebirr" }),
-    });
-
-    expect(creditRes.success).toBe(true);
-    expect(creditRes.amount).toBe(1500);
-
-    // Verify wallet balance is 1500 ETB
-    const balance = await as(t, alice).query(api.wallets.getBalance, {});
-    expect(balance.available).toBe(1500);
-
-    // Verify deposit document in DB
-    const depDoc = await t.run(async (ctx) => {
-      return await ctx.db.get(dep.depositId);
-    });
-    expect(depDoc?.status).toBe("approved");
-    expect(depDoc?.verificationMethod).toBe("verify_et");
-    expect(depDoc?.verifiedBy).toBe("verify_et");
-
-    // 3. Second call returns alreadyCredited: true idempotently
-    const secondCredit = await as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
-      depositId: dep.depositId,
-      transactionReference: "TX_VERIFY_ET_1001",
-      verifiedAmount: 1500,
-      provider: "telebirr",
-    });
-    expect(secondCredit.alreadyCredited).toBe(true);
-
-    // 4. Duplicate reference used by another player fails
-    const bob = await signUp(t, "bob_verify_et");
-    const bobDep = await as(t, bob).mutation(api.deposits.create, {
-      amount: 1500,
-      paymentMethod: "telebirr",
-      transactionReference: "TX_VERIFY_ET_1001_OTHER",
-      verificationMethod: "verify_et",
-    });
-
-    await expect(
-      as(t, bob).mutation(api.deposits.autoCreditVerifyEt, {
-        depositId: bobDep.depositId,
-        transactionReference: "TX_VERIFY_ET_1001", // duplicate reference
         verifiedAmount: 1500,
         provider: "telebirr",
-      })
-    ).rejects.toThrow("duplicate-reference");
+        senderName: "Alice Verify",
+        rawVerifyData: JSON.stringify({ verified: true, bank: "telebirr" }),
+        webhookSecret: "test-verify-et-webhook-secret",
+        clerkUserId: alice.identity.subject,
+      });
+
+      expect(creditRes.success).toBe(true);
+      expect(creditRes.amount).toBe(1500);
+
+      // Verify wallet balance is 1500 ETB
+      const balance = await as(t, alice).query(api.wallets.getBalance, {});
+      expect(balance.available).toBe(1500);
+
+      // Verify deposit document in DB
+      const depDoc = await t.run(async (ctx) => {
+        return await ctx.db.get(dep.depositId);
+      });
+      expect(depDoc?.status).toBe("approved");
+      expect(depDoc?.verificationMethod).toBe("verify_et");
+      expect(depDoc?.verifiedBy).toBe("verify_et");
+
+      // 2b. Mutating uploadScreenshot on already approved deposit fails
+      await expect(
+        as(t, alice).mutation(api.deposits.uploadScreenshot, {
+          depositId: dep.depositId,
+          senderInfo: "late overwrite attempt",
+        })
+      ).rejects.toThrow("deposit-not-pending");
+
+      // 3. Second call returns alreadyCredited: true idempotently
+      const secondCredit = await as(t, alice).mutation(api.deposits.autoCreditVerifyEt, {
+        depositId: dep.depositId,
+        transactionReference: "TX_VERIFY_ET_1001",
+        verifiedAmount: 1500,
+        provider: "telebirr",
+        webhookSecret: "test-verify-et-webhook-secret",
+        clerkUserId: alice.identity.subject,
+      });
+      expect(secondCredit.alreadyCredited).toBe(true);
+
+      // 4. Duplicate reference used by another player fails
+      const bob = await signUp(t, "bob_verify_et");
+      const bobDep = await as(t, bob).mutation(api.deposits.create, {
+        amount: 1500,
+        paymentMethod: "telebirr",
+        transactionReference: "TX_VERIFY_ET_1001_OTHER",
+        verificationMethod: "verify_et",
+      });
+
+      await expect(
+        as(t, bob).mutation(api.deposits.autoCreditVerifyEt, {
+          depositId: bobDep.depositId,
+          transactionReference: "TX_VERIFY_ET_1001", // duplicate reference
+          verifiedAmount: 1500,
+          provider: "telebirr",
+          webhookSecret: "test-verify-et-webhook-secret",
+          clerkUserId: bob.identity.subject,
+        })
+      ).rejects.toThrow("duplicate-reference");
+
+      // 5. creditVerifyEtWebhook rejects unauthorized secret
+      await expect(
+        t.mutation(api.deposits.creditVerifyEtWebhook, {
+          transactionReference: "TX_VERIFY_ET_1001_OTHER",
+          verifiedAmount: 1500,
+          provider: "telebirr",
+          webhookSecret: "bad-secret",
+        })
+      ).rejects.toThrow("unauthorized-server-call");
+
+      // 6. prepareVerifyEtCheck rejects unauthorized owner and allows legitimate owner
+      await expect(
+        as(t, bob).mutation(api.deposits.prepareVerifyEtCheck, {
+          depositId: dep.depositId,
+        })
+      ).rejects.toThrow("unauthorized-deposit");
+
+      const prepRes = await as(t, bob).mutation(api.deposits.prepareVerifyEtCheck, {
+        depositId: bobDep.depositId,
+      });
+      expect(prepRes).toEqual({ alreadyCredited: false, amount: 1500 });
+    } finally {
+      if (prevWebhookSecret === undefined) {
+        delete process.env.VERIFY_ET_WEBHOOK_SECRET;
+      } else {
+        process.env.VERIFY_ET_WEBHOOK_SECRET = prevWebhookSecret;
+      }
+    }
   });
 });

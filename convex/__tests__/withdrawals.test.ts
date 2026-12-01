@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { as, makeTest, signUp } from "./harness.setup";
 
-async function seedCompletedMatches(t: ReturnType<typeof makeTest>, playerId: any, count = 3) {
+async function seedCompletedMatches(t: ReturnType<typeof makeTest>, playerId: Id<"players">, count = 3) {
   const opponent = await signUp(t, `opp_${Math.random().toString(36).substring(2, 7)}`);
   await t.run(async (ctx) => {
     for (let i = 0; i < count; i++) {
@@ -70,8 +71,8 @@ describe("Withdrawal Lifecycle Domain Operations", () => {
     expect(balance.locked).toBe(513);
     expect(balance.total).toBe(1000); // 487 + 513 = 1000
 
-    // 2. Mark processing
-    await as(t, alice).mutation(api.financial.withdrawals.markWithdrawalProcessing, {
+    // 2. Mark processing (internal server step)
+    await t.mutation(internal.financial.withdrawals.markWithdrawalProcessing, {
       internalTransferRef: "WDR_TEST_SUCCESS_001",
       providerTransferId: "TR_CHAPA_001",
     });
@@ -90,12 +91,27 @@ describe("Withdrawal Lifecycle Domain Operations", () => {
     expect(balance.available).toBe(487);
     expect(balance.locked).toBe(513);
 
-    // 3. Complete withdrawal
-    const completeRes = await as(t, alice).mutation(api.financial.withdrawals.completeWithdrawal, {
-      internalTransferRef: "WDR_TEST_SUCCESS_001",
-      providerTransferId: "TR_CHAPA_001",
-    });
-    expect(completeRes.success).toBe(true);
+    // 3. Complete withdrawal (requires valid webhookSecret)
+    const prevSecret = process.env.CHAPA_WEBHOOK_SECRET;
+    process.env.CHAPA_WEBHOOK_SECRET = "test-chapa-webhook-secret";
+    try {
+      await expect(
+        as(t, alice).mutation(api.financial.withdrawals.completeWithdrawal, {
+          internalTransferRef: "WDR_TEST_SUCCESS_001",
+          providerTransferId: "TR_CHAPA_001",
+        })
+      ).rejects.toThrow("unauthorized-server-call");
+
+      const completeRes = await t.mutation(api.financial.withdrawals.completeWithdrawal, {
+        internalTransferRef: "WDR_TEST_SUCCESS_001",
+        providerTransferId: "TR_CHAPA_001",
+        webhookSecret: "test-chapa-webhook-secret",
+      });
+      expect(completeRes.success).toBe(true);
+    } finally {
+      if (prevSecret === undefined) delete process.env.CHAPA_WEBHOOK_SECRET;
+      else process.env.CHAPA_WEBHOOK_SECRET = prevSecret;
+    }
 
     // Verify after completion: available 487 ETB, locked 0 ETB, total 487 ETB
     balance = await as(t, alice).query(api.wallets.getBalance, {});
@@ -162,12 +178,27 @@ describe("Withdrawal Lifecycle Domain Operations", () => {
     expect(balance.available).toBe(487);
     expect(balance.locked).toBe(513);
 
-    // Fail withdrawal
-    const failRes = await as(t, bob).mutation(api.financial.withdrawals.failWithdrawalAndReleaseReservation, {
-      internalTransferRef: "WDR_TEST_FAIL_002",
-      failureReason: "Invalid recipient telebirr account",
-    });
-    expect(failRes.success).toBe(true);
+    // Fail withdrawal requires valid webhookSecret
+    const prevSecret = process.env.CHAPA_WEBHOOK_SECRET;
+    process.env.CHAPA_WEBHOOK_SECRET = "test-chapa-webhook-secret";
+    try {
+      await expect(
+        as(t, bob).mutation(api.financial.withdrawals.failWithdrawalAndReleaseReservation, {
+          internalTransferRef: "WDR_TEST_FAIL_002",
+          failureReason: "spoofed failure",
+        })
+      ).rejects.toThrow("unauthorized-server-call");
+
+      const failRes = await t.mutation(api.financial.withdrawals.failWithdrawalAndReleaseReservation, {
+        internalTransferRef: "WDR_TEST_FAIL_002",
+        failureReason: "Invalid recipient telebirr account",
+        webhookSecret: "test-chapa-webhook-secret",
+      });
+      expect(failRes.success).toBe(true);
+    } finally {
+      if (prevSecret === undefined) delete process.env.CHAPA_WEBHOOK_SECRET;
+      else process.env.CHAPA_WEBHOOK_SECRET = prevSecret;
+    }
 
     // Verify after failure: available 1000 ETB, locked 0 ETB
     balance = await as(t, bob).query(api.wallets.getBalance, {});
@@ -227,21 +258,30 @@ describe("Withdrawal Lifecycle Domain Operations", () => {
       accountHolderName: "Charlie",
     });
 
-    // Complete once
-    const res1 = await as(t, charlie).mutation(api.financial.withdrawals.completeWithdrawal, {
-      internalTransferRef: "WDR_TEST_IDEMPOTENT_003",
-    });
-    expect(res1.alreadyFinalized).toBeFalsy();
+    // Complete once (requires valid webhookSecret)
+    const prevSecret = process.env.CHAPA_WEBHOOK_SECRET;
+    process.env.CHAPA_WEBHOOK_SECRET = "test-chapa-webhook-secret";
+    try {
+      const res1 = await t.mutation(api.financial.withdrawals.completeWithdrawal, {
+        internalTransferRef: "WDR_TEST_IDEMPOTENT_003",
+        webhookSecret: "test-chapa-webhook-secret",
+      });
+      expect(res1.alreadyFinalized).toBeFalsy();
 
-    const balanceAfterFirst = await as(t, charlie).query(api.wallets.getBalance, {});
-    expect(balanceAfterFirst.available).toBe(487);
-    expect(balanceAfterFirst.locked).toBe(0);
+      const balanceAfterFirst = await as(t, charlie).query(api.wallets.getBalance, {});
+      expect(balanceAfterFirst.available).toBe(487);
+      expect(balanceAfterFirst.locked).toBe(0);
 
-    // Call complete again (simulate duplicate webhook)
-    const res2 = await as(t, charlie).mutation(api.financial.withdrawals.completeWithdrawal, {
-      internalTransferRef: "WDR_TEST_IDEMPOTENT_003",
-    });
-    expect(res2.alreadyFinalized).toBe(true);
+      // Call complete again (simulate duplicate webhook)
+      const res2 = await t.mutation(api.financial.withdrawals.completeWithdrawal, {
+        internalTransferRef: "WDR_TEST_IDEMPOTENT_003",
+        webhookSecret: "test-chapa-webhook-secret",
+      });
+      expect(res2.alreadyFinalized).toBe(true);
+    } finally {
+      if (prevSecret === undefined) delete process.env.CHAPA_WEBHOOK_SECRET;
+      else process.env.CHAPA_WEBHOOK_SECRET = prevSecret;
+    }
 
     // Balances must remain identical!
     const balanceAfterSecond = await as(t, charlie).query(api.wallets.getBalance, {});
@@ -373,6 +413,22 @@ describe("Withdrawal Lifecycle Domain Operations", () => {
       })
     ).rejects.toThrow(/ERR_MINIMUM_WITHDRAWAL/);
 
+    // Partial account closure attempt (4000 requested + 100 fee = 4100 != 5000 full balance) -> throws ERR_ACCOUNT_CLOSURE_FULL_BALANCE
+    await expect(
+      as(t, frank).mutation(api.financial.withdrawals.reserveWithdrawal, {
+        internalTransferRef: "WDR_FRANK_PARTIAL",
+        requestedAmountSantims: 4000,
+        providerFeeSantims: 100,
+        totalReservedSantims: 4100,
+        provider: "chapa",
+        bankName: "telebirr",
+        bankCode: "855",
+        accountNumberMasked: "****2222",
+        accountHolderName: "Frank Tester",
+        isAccountClosure: true,
+      })
+    ).rejects.toThrow(/ERR_ACCOUNT_CLOSURE_FULL_BALANCE/);
+
     // Account closure with full remaining balance (4,900 requested + 100 fee = 5,000) -> succeeds!
     const res = await as(t, frank).mutation(api.financial.withdrawals.reserveWithdrawal, {
       internalTransferRef: "WDR_FRANK_002",
@@ -387,5 +443,88 @@ describe("Withdrawal Lifecycle Domain Operations", () => {
       isAccountClosure: true,
     });
     expect(res.internalTransferRef).toBe("WDR_FRANK_002");
+  });
+
+  test("Security regressions: blocks negative amounts, mismatched totals, cbe_birr, and partial manual closure", async () => {
+    const t = makeTest();
+    const grace = await signUp(t, "grace");
+    await seedCompletedMatches(t, grace.id, 3);
+
+    await as(t, grace).mutation(api.wallets.ensureWallet, {});
+    await t.run(async (ctx) => {
+      const wallet = await ctx.db
+        .query("wallets")
+        .withIndex("by_userId", (q) => q.eq("userId", grace.id))
+        .first();
+      await ctx.db.patch(wallet!._id, {
+        availableSantims: 8000,
+        availableBalance: 80,
+      });
+    });
+
+    // Negative / non-finite manual withdrawal rejected
+    await expect(
+      as(t, grace).mutation(api.withdrawals.request, {
+        amount: -100,
+        payoutMethod: "telebirr",
+        payoutAccount: "+251911223344",
+        isAccountClosure: true,
+      })
+    ).rejects.toThrow(/invalid-withdrawal-amount/);
+
+    // Retired cbe_birr rejected
+    await expect(
+      as(t, grace).mutation(api.withdrawals.request, {
+        amount: 80,
+        payoutMethod: "cbe_birr",
+        payoutAccount: "1000123456",
+        isAccountClosure: true,
+      })
+    ).rejects.toThrow(/ERR_OD04_CBE_BIRR_DISABLED/);
+
+    // Partial manual account closure rejected
+    await expect(
+      as(t, grace).mutation(api.withdrawals.request, {
+        amount: 50,
+        payoutMethod: "telebirr",
+        payoutAccount: "+251911223344",
+        isAccountClosure: true,
+      })
+    ).rejects.toThrow(/ERR_ACCOUNT_CLOSURE_FULL_BALANCE/);
+
+    // Manipulated totalReservedSantims in reserveWithdrawal rejected
+    await expect(
+      as(t, grace).mutation(api.financial.withdrawals.reserveWithdrawal, {
+        internalTransferRef: "WDR_GRACE_MISMATCH",
+        requestedAmountSantims: 8000,
+        providerFeeSantims: 0,
+        totalReservedSantims: -8000,
+        provider: "chapa",
+        bankName: "telebirr",
+        bankCode: "855",
+        accountNumberMasked: "****3344",
+        accountHolderName: "Grace",
+      })
+    ).rejects.toThrow(/invalid-withdrawal-amount/);
+
+    // Full manual account closure succeeds and locks further stakes
+    const wdr = await as(t, grace).mutation(api.withdrawals.request, {
+      amount: 80,
+      payoutMethod: "telebirr",
+      payoutAccount: "+251911223344",
+      isAccountClosure: true,
+    });
+    expect(wdr.withdrawalId).toBeDefined();
+
+    const walletAfter = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("wallets")
+        .withIndex("by_userId", (q) => q.eq("userId", grace.id))
+        .first();
+    });
+    expect(walletAfter?.availableSantims).toBe(0);
+    expect(walletAfter?.lockedSantims).toBe(8000);
+    expect(walletAfter?.stakingRestricted).toBe(true);
+    expect(walletAfter?.depositsRestricted).toBe(true);
   });
 });

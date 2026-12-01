@@ -50,36 +50,28 @@ describe("v4.2.7-PROD Game Financial Engine, Match Escrow & Commission Rake (Pha
     });
   });
 
-  describe("RB-07: Mutual Accepted Draw Guardrail OD-09 (Blocked pending Owner ratification)", () => {
-    it("rejects mutual draw rake deduction and falls back to 100% refund", () => {
-      const isOwnerRatified = false; // OD-09 is unratified
-      const requestedRakeMode: string = "alt1_5percent";
+  describe("RB-07: Approved Mutual Draw Settlement (95% refund per player, 5% platform fee each = 10% of one stake)", () => {
+    it("settles approved mutual draw: Debits Escrow (2020) 20,000 s., Credits Players 9,500 s. each, Credits Commission (4010) 1,000 s.", () => {
+      const stake = BigInt(10000); // 100.00 ETB each player
+      const perPlayerFee = (stake * BigInt(500)) / BigInt(10000); // 5% = 500 santims = 5.00 ETB
+      const refundPerPlayer = stake - perPlayerFee; // 9,500 santims = 95.00 ETB
+      const totalCommission = perPlayerFee * BigInt(2); // 1,000 santims = 10.00 ETB (10% of one stake)
 
-      let errorThrown = false;
-      try {
-        if (!isOwnerRatified && requestedRakeMode !== "100_percent_refund") {
-          throw new Error(
-            "ERR_MUTUAL_DRAW_RAKE_BLOCKED: Mutual accepted draw rake is blocked under Guardrail OD-09 pending Owner ratification. Fallback to 100% refund applied."
-          );
-        }
-      } catch (err: any) {
-        errorThrown = true;
-        expect(err.message).toContain("ERR_MUTUAL_DRAW_RAKE_BLOCKED");
-      }
+      expect(refundPerPlayer).toBe(BigInt(9500));
+      expect(totalCommission).toBe(BigInt(1000));
 
-      expect(errorThrown).toBe(true);
-
-      // Fallback verification: full 100% refund
-      const stake = BigInt(10000);
-      const fallbackPostings = [
+      const postings = [
         { accountNumber: "2020", direction: "debit", amountSantims: stake },
         { accountNumber: "2020", direction: "debit", amountSantims: stake },
-        { accountNumber: "2010", direction: "credit", amountSantims: stake },
-        { accountNumber: "2010", direction: "credit", amountSantims: stake },
+        { accountNumber: "2010", direction: "credit", amountSantims: refundPerPlayer },
+        { accountNumber: "2010", direction: "credit", amountSantims: refundPerPlayer },
+        { accountNumber: "4010", direction: "credit", amountSantims: totalCommission },
       ];
 
-      const debits = fallbackPostings.filter((p) => p.direction === "debit").reduce((s, p) => s + p.amountSantims, BigInt(0));
-      const credits = fallbackPostings.filter((p) => p.direction === "credit").reduce((s, p) => s + p.amountSantims, BigInt(0));
+      const debits = postings.filter((p) => p.direction === "debit").reduce((s, p) => s + p.amountSantims, BigInt(0));
+      const credits = postings.filter((p) => p.direction === "credit").reduce((s, p) => s + p.amountSantims, BigInt(0));
+      expect(debits).toBe(BigInt(20000));
+      expect(credits).toBe(BigInt(20000));
       expect(debits).toEqual(credits);
     });
   });

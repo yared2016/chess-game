@@ -20,6 +20,19 @@ export const request = mutation({
   handler: async (ctx, args) => {
     const player = await requirePlayer(ctx);
 
+    if (args.payoutMethod === "cbe_birr") {
+      throw new Error("ERR_OD04_CBE_BIRR_DISABLED");
+    }
+
+    if (!Number.isFinite(args.amount) || args.amount <= 0) {
+      throw new Error("invalid-withdrawal-amount");
+    }
+
+    const amountSantims = Math.round(args.amount * 100);
+    if (amountSantims <= 0) {
+      throw new Error("invalid-withdrawal-amount");
+    }
+
     const cleanAccount = args.payoutAccount.trim();
     if (!cleanAccount) {
       throw new Error("payout-account-required");
@@ -56,36 +69,47 @@ export const request = mutation({
       wallet = await ctx.db.get(walletId);
     }
 
-    // Policy A: Minimum 100 ETB ordinary withdrawal, with exception for low-balance closure
-    if (args.amount < MIN_WITHDRAWAL) {
-      if (args.isAccountClosure) {
-        if ((wallet?.availableBalance ?? 0) >= MIN_WITHDRAWAL) {
-          throw new Error(
-            `ERR_ACCOUNT_CLOSURE_RESTRICTION: Account closure exception applies only when total balance is below 100.00 ETB.`
-          );
-        }
-      } else {
-        throw new Error(`Minimum withdrawal is ${MIN_WITHDRAWAL} ETB`);
-      }
+    if (!wallet) throw new Error("wallet-not-found");
+    if (wallet.status === "frozen") {
+      throw new Error("wallet-is-frozen");
     }
-
-    if (!wallet || wallet.availableBalance < args.amount) {
-      throw new Error(
-        `Insufficient balance. Available: ${wallet?.availableBalance ?? 0} ETB, Requested: ${args.amount} ETB`,
-      );
+    if (wallet.withdrawalsRestricted) {
+      throw new Error("withdrawals-restricted");
     }
 
     const now = Date.now();
-    const amountSantims = Math.round(args.amount * 100);
     const currentAvailSantims =
       wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
     const currentLockedSantims =
       wallet.lockedSantims ?? Math.round((wallet.lockedBalance ?? 0) * 100);
 
-    const newAvailBalance = wallet.availableBalance - args.amount;
-    const newLockedBalance = (wallet.lockedBalance ?? 0) + args.amount;
+    // Policy A: Minimum 100 ETB ordinary withdrawal, with exception for low-balance full closure
+    if (args.isAccountClosure) {
+      if (currentLockedSantims > 0) {
+        throw new Error("ERR_ACCOUNT_CLOSURE_LOCKED_FUNDS");
+      }
+      if (currentAvailSantims <= 0 || amountSantims !== currentAvailSantims) {
+        throw new Error("ERR_ACCOUNT_CLOSURE_FULL_BALANCE");
+      }
+      if (args.amount < MIN_WITHDRAWAL && currentAvailSantims >= MIN_WITHDRAWAL * 100) {
+        throw new Error(
+          `ERR_ACCOUNT_CLOSURE_RESTRICTION: Account closure exception applies only when total balance is below 100.00 ETB.`
+        );
+      }
+    } else if (args.amount < MIN_WITHDRAWAL) {
+      throw new Error(`Minimum withdrawal is ${MIN_WITHDRAWAL} ETB`);
+    }
+
+    if (currentAvailSantims < amountSantims) {
+      throw new Error(
+        `Insufficient balance. Available: ${currentAvailSantims / 100} ETB, Requested: ${args.amount} ETB`,
+      );
+    }
+
     const newAvailSantims = currentAvailSantims - amountSantims;
     const newLockedSantims = currentLockedSantims + amountSantims;
+    const newAvailBalance = newAvailSantims / 100;
+    const newLockedBalance = newLockedSantims / 100;
 
     // Place requested amount on hold atomically
     await ctx.db.patch(wallet._id, {
@@ -93,6 +117,9 @@ export const request = mutation({
       lockedBalance: newLockedBalance,
       availableSantims: newAvailSantims,
       lockedSantims: newLockedSantims,
+      ...(args.isAccountClosure
+        ? { stakingRestricted: true, depositsRestricted: true }
+        : {}),
       updatedAt: now,
     });
 

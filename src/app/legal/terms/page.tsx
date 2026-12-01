@@ -1,8 +1,26 @@
+import type { Metadata } from "next";
 import { PolicyViewer, LegalSection } from "@/components/legal/policy-viewer";
+import { JsonLd, buildBreadcrumbSchema } from "@/components/seo/json-ld";
+import { buildPublicMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = buildPublicMetadata({
+  title: "Terms of Service & Fair Play Rules",
+  description:
+    "Read the Abay Chess Terms of Service covering account eligibility, FIDE-standard anti-cheating policies, match escrow, commission rake, and Ethiopian governing law.",
+  path: "/legal/terms",
+});
 
 export default function TermsOfServicePage() {
   return (
-    <PolicyViewer
+    <>
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Legal Center", path: "/legal" },
+          { name: "Terms of Service", path: "/legal/terms" },
+        ])}
+      />
+      <PolicyViewer
       title="Terms of Service"
       effectiveDate="November 1, 2026"
       description="The master legal agreement governing your account, gameplay, wallet transactions, match stakes, and dispute resolution on Abay Chess."
@@ -40,13 +58,13 @@ export default function TermsOfServicePage() {
         </p>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <strong className="text-foreground">Decisive Victory:</strong> The winning player receives 100% of the gross pot minus a 10% platform commission rake. The net winnings are credited directly to the winner&apos;s available balance (Account 2010).
+            <strong className="text-foreground">Decisive Victory:</strong> The winning player receives 90% of the combined gross pot (10% platform commission rake). The net winnings are credited directly to the winner&apos;s available balance (Account 2010).
           </li>
           <li>
-            <strong className="text-foreground">Organic Draw:</strong> Draws resulting from stalemate, threefold repetition, the 50-move rule, or insufficient material are refunded 100% to each player with 0% platform commission rake.
+            <strong className="text-foreground">Ordinary Chess Draws:</strong> Draws resulting from stalemate, threefold repetition, the 50-move rule, or insufficient material are refunded 100% of each player&apos;s stake with 0% platform commission.
           </li>
           <li>
-            <strong className="text-foreground">Mutual Accepted Draw:</strong> Mutual draw agreements are settled according to the active platform draw settlement policy ratified by governance.
+            <strong className="text-foreground">Approved Mutual Draw:</strong> When both players agree to a draw, each player receives 95% of their original stake and the platform retains 5% of each original stake (total platform revenue of 10% of one original stake).
           </li>
         </ul>
         <p>
@@ -62,7 +80,7 @@ export default function TermsOfServicePage() {
           4.2. <strong className="text-foreground">Zero Platform Markup:</strong> Abay Chess earns zero revenue from deposits or withdrawals. Platform revenue is derived strictly from match commission rake.
         </p>
         <p>
-          4.3. <strong className="text-foreground">Net Withdrawal Guarantee:</strong> Players receive 100% of the requested payout amount ($X$ ETB). External payment provider transfer fees are quoted and reserved from the player&apos;s available balance ($X + F$) prior to confirmation.
+          4.3. <strong className="text-foreground">Net Withdrawal Guarantee:</strong> Players receive 100% of the requested payout amount (<span className="font-mono font-bold text-foreground">X ETB</span>). External payment provider transfer fees (<span className="font-mono font-bold text-foreground">F</span>) are quoted and reserved from the player&apos;s available balance (<span className="font-mono font-bold text-foreground">X + F</span>) prior to confirmation.
         </p>
         <p>
           4.4. <strong className="text-foreground">Minimum Withdrawal:</strong> Standard ordinary withdrawals have a minimum threshold of 100.00 ETB (10,000 santims). Players with a legitimate remaining balance under 100.00 ETB may execute an account-closure withdrawal for their full remaining balance.
@@ -90,5 +108,6 @@ export default function TermsOfServicePage() {
         </p>
       </LegalSection>
     </PolicyViewer>
+    </>
   );
 }

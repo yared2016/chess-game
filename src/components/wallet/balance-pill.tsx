@@ -23,7 +23,6 @@ export function BalancePill() {
 
   return (
     <Link
-      prefetch={true}
       href="/wallet"
       aria-label={`Wallet balance: ${balance?.available ?? 0} ETB`}
       className={cn(

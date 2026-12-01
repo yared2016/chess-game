@@ -13,7 +13,7 @@ export const MAX_QUEUE_RETRIES = 5; // DLQ after 5 attempts (RB-28)
  * TSK-801: Enqueue a background financial or operational task.
  * Scoped by scopeKey (e.g. `user:<id>` or `game:<id>`) for strict FIFO execution.
  */
-export const enqueueTask = mutation({
+export const enqueueTask = internalMutation({
   args: {
     scopeKey: v.string(),
     taskType: v.string(),
@@ -43,7 +43,7 @@ export const enqueueTask = mutation({
  * TSK-801: Acquire the next eligible task under strict FIFO per scopeKey.
  * Enforces sequential lease locking: a scope cannot process task N+1 while task N is in flight.
  */
-export const acquireNextQueueTask = mutation({
+export const acquireNextQueueTask = internalMutation({
   args: {
     scopeKey: v.optional(v.string()),
   },
@@ -68,13 +68,13 @@ export const acquireNextQueueTask = mutation({
         };
       }
 
-      // Find oldest pending/retryable task for this scopeKey (Strict FIFO)
+      // Find oldest pending/retryable task for this scopeKey (Strict FIFO, bounded)
       const tasks = await ctx.db
         .query("durableQueue")
         .withIndex("by_scopeKey_and_status", (q) =>
           q.eq("scopeKey", args.scopeKey!).eq("status", "pending")
         )
-        .collect();
+        .take(200);
 
       // Also check failed tasks ready for retry
       const failedTasks = await ctx.db
@@ -82,7 +82,7 @@ export const acquireNextQueueTask = mutation({
         .withIndex("by_scopeKey_and_status", (q) =>
           q.eq("scopeKey", args.scopeKey!).eq("status", "failed")
         )
-        .collect();
+        .take(200);
 
       const retryableFailed = failedTasks.filter(
         (t) =>
@@ -121,11 +121,11 @@ export const acquireNextQueueTask = mutation({
       };
     }
 
-    // 2. Global scan across all pending tasks
+    // 2. Global scan across pending tasks (bounded)
     const pendingTasks = await ctx.db
       .query("durableQueue")
       .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "pending"))
-      .collect();
+      .take(200);
 
     // Sort by createdAt for FIFO ordering
     pendingTasks.sort((a, b) => a.createdAt - b.createdAt);
@@ -174,7 +174,7 @@ export const acquireNextQueueTask = mutation({
  * TSK-802: Mark an enqueued task successfully completed.
  * Records postedTransactionId to ensure Directive #9 double-counting prevention.
  */
-export const completeQueueTask = mutation({
+export const completeQueueTask = internalMutation({
   args: {
     queueId: v.string(),
     postedTransactionId: v.optional(v.string()),
@@ -205,7 +205,7 @@ export const completeQueueTask = mutation({
  * TSK-802: Fail an enqueued task and schedule exponential backoff or dead-letter queue.
  * DLQ is triggered after maxAttempts (default 5) (RB-28).
  */
-export const failQueueTask = mutation({
+export const failQueueTask = internalMutation({
   args: {
     queueId: v.string(),
     errorMessage: v.string(),
@@ -265,7 +265,7 @@ export const failQueueTask = mutation({
  * RB-27: Pre-replay entity validation helper.
  * Asserts fresh database state before executing or retrying a financial action.
  */
-export const validateEntityBeforeReplay = query({
+export const validateEntityBeforeReplay = internalQuery({
   args: {
     taskType: v.string(),
     entityId: v.string(),
@@ -303,27 +303,43 @@ export const getQueueHealth = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
     const now = Date.now();
-    const all = await ctx.db.query("durableQueue").collect();
+    const QUEUE_STATUS_SCAN = 1000;
+    const [pendingRows, processingRows, completedRows, failedRows, deadLetterRows] =
+      await Promise.all([
+        ctx.db
+          .query("durableQueue")
+          .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "pending"))
+          .take(QUEUE_STATUS_SCAN),
+        ctx.db
+          .query("durableQueue")
+          .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "processing"))
+          .take(QUEUE_STATUS_SCAN),
+        ctx.db
+          .query("durableQueue")
+          .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "completed"))
+          .order("desc")
+          .take(QUEUE_STATUS_SCAN),
+        ctx.db
+          .query("durableQueue")
+          .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "failed"))
+          .take(QUEUE_STATUS_SCAN),
+        ctx.db
+          .query("durableQueue")
+          .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "dead_letter"))
+          .take(QUEUE_STATUS_SCAN),
+      ]);
 
-    let pending = 0;
-    let processing = 0;
-    let completed = 0;
-    let failed = 0;
-    let deadLetter = 0;
-    let activeLeases = 0;
-
-    for (const t of all) {
-      if (t.status === "pending") pending++;
-      else if (t.status === "processing") {
-        processing++;
-        if (t.leaseExpiresAt && t.leaseExpiresAt > now) activeLeases++;
-      } else if (t.status === "completed") completed++;
-      else if (t.status === "failed") failed++;
-      else if (t.status === "dead_letter") deadLetter++;
-    }
+    const pending = pendingRows.length;
+    const processing = processingRows.length;
+    const completed = completedRows.length;
+    const failed = failedRows.length;
+    const deadLetter = deadLetterRows.length;
+    const activeLeases = processingRows.filter(
+      (t) => t.leaseExpiresAt && t.leaseExpiresAt > now,
+    ).length;
 
     return {
-      totalTasks: all.length,
+      totalTasks: pending + processing + completed + failed + deadLetter,
       pending,
       processing,
       completed,

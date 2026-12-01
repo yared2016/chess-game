@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, Wallet } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Payment Result | Abay Chess",
+  title: "Payment Result",
   description: "Direct manual transfer via Telebirr and CBE is active.",
 };
 

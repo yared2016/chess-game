@@ -20,7 +20,7 @@ import { toast } from "sonner";
 
 interface StaffQueueCardProps {
   unmaskedPii: boolean;
-  onTogglePii: () => void;
+  onTogglePii: () => Promise<void> | void;
 }
 
 interface QueueHealthResult {
@@ -44,13 +44,17 @@ const getQueueHealthRef = (
 export function StaffQueueCard({ unmaskedPii, onTogglePii }: StaffQueueCardProps) {
   const queueHealth = useQuery(getQueueHealthRef, {});
 
-  const handleToggle = () => {
-    if (!unmaskedPii) {
-      toast.info("Player PII unmasked for current session. Action logged to audit trail under view_pii.");
-    } else {
-      toast.info("Player PII masked.");
+  const handleToggle = async () => {
+    try {
+      await onTogglePii();
+      if (!unmaskedPii) {
+        toast.info("Player PII unmasked for current session. Action recorded to view_pii audit log.");
+      } else {
+        toast.info("Player PII masked.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update PII visibility");
     }
-    onTogglePii();
   };
 
   const hasDeadLetter = queueHealth && queueHealth.deadLetter > 0;

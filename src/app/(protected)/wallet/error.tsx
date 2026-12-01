@@ -30,11 +30,15 @@ export default function WalletError({
         We encountered a temporary connection issue syncing your financial ledger and balance.
         No funds were affected.
       </p>
-      {error.message && (
+      {process.env.NODE_ENV === "development" && error.message ? (
         <code className="max-w-md break-all rounded-lg bg-muted/60 px-3 py-1.5 font-mono text-xs text-muted-foreground border border-border/80">
           {error.message}
         </code>
-      )}
+      ) : error.digest ? (
+        <code className="max-w-md break-all rounded-lg bg-muted/60 px-3 py-1.5 font-mono text-xs text-muted-foreground border border-border/80">
+          Ref: {error.digest}
+        </code>
+      ) : null}
       <div className="mt-3 flex flex-wrap justify-center gap-2">
         <Button onClick={reset} className="gap-2">
           <RefreshCw className="size-3.5" />

@@ -427,7 +427,14 @@ export const setPlayerWalletRestrictions = mutation({
 
     if (!wallet) throw new Error("wallet-not-found");
 
-    const patch: Record<string, any> = {
+    const patch: {
+      updatedAt: number;
+      depositsRestricted?: boolean;
+      stakingRestricted?: boolean;
+      withdrawalsRestricted?: boolean;
+      status?: "active" | "frozen" | "restricted";
+      freezeReason?: string;
+    } = {
       updatedAt: now,
     };
     if (args.depositsRestricted !== undefined) patch.depositsRestricted = args.depositsRestricted;

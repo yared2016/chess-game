@@ -4,21 +4,32 @@ import { api } from "../../../../../../convex/_generated/api";
 import { getPaymentProvider } from "@/lib/payments/provider";
 import { toSantims } from "@/lib/payments/money";
 import { formatChapaErrorMessage } from "@/lib/payments/chapa/adapter";
+import { getRequiredConvexUrl } from "@/lib/security/server";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
+  const webhookSecret = process.env.CHAPA_WEBHOOK_SECRET?.trim();
+  if (!webhookSecret) {
+    console.error("[Chapa Webhook] CHAPA_WEBHOOK_SECRET not configured");
+    return new Response("Webhook secret not configured", { status: 503 });
+  }
+
   const contentLength = Number(request.headers.get("content-length") || 0);
   if (contentLength > 512 * 1024) { // 512KB limit
     return new Response("Payload too large", { status: 413 });
   }
 
   const rawBody = await request.text();
+  if (Buffer.byteLength(rawBody, "utf8") > 512 * 1024) {
+    return new Response("Payload too large", { status: 413 });
+  }
+
   const provider = getPaymentProvider("chapa");
 
-  // 1. Signature verification
+  // 1. Strict signature verification in all environments
   const isValidSignature = provider.verifyWebhookSignature(rawBody, request.headers);
-  if (!isValidSignature && process.env.NODE_ENV === "production") {
+  if (!isValidSignature) {
     console.error("[Chapa Webhook] Invalid HMAC signature");
     return new Response("Invalid signature", { status: 401 });
   }
@@ -26,16 +37,16 @@ export async function POST(request: Request): Promise<Response> {
   // 2. Parse event
   const event = provider.parseWebhookEvent(rawBody);
   if (!event || !event.txRef) {
-    console.warn("[Chapa Webhook] No txRef found in body:", rawBody);
     return new Response("Missing txRef", { status: 400 });
   }
 
-  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
-  if (!convexUrl) {
+  let convex: ConvexHttpClient;
+  try {
+    convex = new ConvexHttpClient(getRequiredConvexUrl());
+  } catch (err) {
+    console.error("[Chapa Webhook] Missing Convex configuration:", err);
     return new Response("Server config error", { status: 500 });
   }
-
-  const convex = new ConvexHttpClient(convexUrl);
 
   try {
     // 3. Handle Withdrawal Transfer Webhooks (prefixed with WDR_)
@@ -45,7 +56,7 @@ export async function POST(request: Request): Promise<Response> {
         await convex.mutation(api.financial.withdrawals.completeWithdrawal, {
           internalTransferRef: event.txRef,
           providerTransferId: transferVerify.providerTransferId || event.providerTxId,
-          webhookSecret: process.env.CHAPA_WEBHOOK_SECRET,
+          webhookSecret,
         });
         console.log(`[Chapa Webhook] Successfully finalized withdrawal: ${event.txRef}`);
       } else if (
@@ -57,7 +68,7 @@ export async function POST(request: Request): Promise<Response> {
         await convex.mutation(api.financial.withdrawals.failWithdrawalAndReleaseReservation, {
           internalTransferRef: event.txRef,
           failureReason: errorMsg,
-          webhookSecret: process.env.CHAPA_WEBHOOK_SECRET,
+          webhookSecret,
         });
         console.log(`[Chapa Webhook] Reconciled failed withdrawal: ${event.txRef}`);
       }
@@ -75,7 +86,7 @@ export async function POST(request: Request): Promise<Response> {
         providerTxId: verified.providerTxId,
         verifiedAmountSantims: verifiedSantims,
         verifiedCurrency: verified.currency || "ETB",
-        webhookSecret: process.env.CHAPA_WEBHOOK_SECRET,
+        webhookSecret,
       });
 
       console.log(`[Chapa Webhook] Successfully credited deposit: ${event.txRef}`);

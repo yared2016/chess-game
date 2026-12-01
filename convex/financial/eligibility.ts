@@ -63,7 +63,12 @@ export async function checkWithdrawalEligibility(
 
   // 2. First withdrawal verification: Query legitimate completed games
   // Legitimate completed statuses: "checkmate", "stalemate", "draw", "resigned"
-  const legitimateStatuses = new Set(["checkmate", "stalemate", "draw", "resigned"]);
+  const legitimateStatuses: ReadonlyArray<"checkmate" | "stalemate" | "draw" | "resigned"> = [
+    "checkmate",
+    "stalemate",
+    "draw",
+    "resigned",
+  ];
   const completedGameIds = new Set<string>();
 
   // Fetch games where player was White (bounded & short-circuit at >= 3 legitimate matches)
@@ -72,7 +77,7 @@ export async function checkWithdrawalEligibility(
     const whiteGames = await ctx.db
       .query("games")
       .withIndex("by_whiteId_and_status", (q) =>
-        q.eq("whiteId", playerId).eq("status", status as any)
+        q.eq("whiteId", playerId).eq("status", status)
       )
       .take(25);
 
@@ -90,7 +95,7 @@ export async function checkWithdrawalEligibility(
     const blackGames = await ctx.db
       .query("games")
       .withIndex("by_blackId_and_status", (q) =>
-        q.eq("blackId", playerId).eq("status", status as any)
+        q.eq("blackId", playerId).eq("status", status)
       )
       .take(25);
 

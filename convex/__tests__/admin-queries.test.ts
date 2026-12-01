@@ -5,16 +5,19 @@ import { as, makeTest, signUp } from "./harness.setup";
 describe("Admin Authoritative Backend Queries & Security", () => {
   async function setupAdmin(t: ReturnType<typeof makeTest>) {
     const admin = await signUp(t, "admin_user");
+    const adminClerkId = "user_admin_queries_test";
     await t.run(async (ctx) => {
       await ctx.db.patch(admin.id, {
-        clerkId: "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki",
-        email: "yaredusk0@gmail.com",
+        clerkId: adminClerkId,
+        email: "admin-queries@abaychess-test.local",
+        adminRole: "owner",
       });
     });
     return {
       id: admin.id,
       identity: {
-        subject: "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki",
+        subject: adminClerkId,
+        email: "admin-queries@abaychess-test.local",
         nickname: "admin_user",
         pictureUrl: "https://img.clerk.com/admin_user.png",
       },
@@ -322,7 +325,7 @@ describe("Admin Authoritative Backend Queries & Security", () => {
     expect(meta.stakingRestricted).toBe(true);
     expect(meta.withdrawalsRestricted).toBe(false);
     expect(meta.freezeEntireWallet).toBe(true);
-    expect(meta.adminClerkId).toBe("user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki");
+    expect(meta.adminClerkId).toBe("user_admin_queries_test");
   });
 
   test("4. searchPlayers and getPlayerDetails omit university concepts and return full profile", async () => {
@@ -339,10 +342,11 @@ describe("Admin Authoritative Backend Queries & Security", () => {
     expect(p.username).toBe("alice");
     expect(p.wallet.status).toBe("active");
     // Verify ZERO university fields
-    expect((p as any).universityId).toBeUndefined();
-    expect((p as any).universityName).toBeUndefined();
-    expect((p as any).studentId).toBeUndefined();
-    expect((p as any).playerType).toBeUndefined();
+    const playerFields = p as Record<string, unknown>;
+    expect(playerFields.universityId).toBeUndefined();
+    expect(playerFields.universityName).toBeUndefined();
+    expect(playerFields.studentId).toBeUndefined();
+    expect(playerFields.playerType).toBeUndefined();
 
     // 4.2 getPlayerDetails
     const details = await as(t, admin).query(api.admin.getPlayerDetails, { playerId: alice.id });
@@ -353,9 +357,10 @@ describe("Admin Authoritative Backend Queries & Security", () => {
     expect(Array.isArray(details.auditHistory)).toBe(true);
 
     // Verify ZERO university fields in profile
-    expect((details.profile as any).universityId).toBeUndefined();
-    expect((details.profile as any).universityName).toBeUndefined();
-    expect((details.profile as any).studentId).toBeUndefined();
+    const profileFields = details.profile as Record<string, unknown>;
+    expect(profileFields.universityId).toBeUndefined();
+    expect(profileFields.universityName).toBeUndefined();
+    expect(profileFields.studentId).toBeUndefined();
   });
 
   test("5. getUnifiedTransactions queries financialLedger and enriches transactions", async () => {

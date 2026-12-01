@@ -1,5 +1,22 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ShieldCheck, FileText, Lock, Coins, ArrowRight, CheckCircle2 } from "lucide-react";
+import { ShieldCheck, FileText, Lock, Coins, ArrowRight, CheckCircle2, Scale } from "lucide-react";
+import { JsonLd, buildBreadcrumbSchema } from "@/components/seo/json-ld";
+import { PIECE_MODEL_CREDIT } from "@/lib/constants";
+import { buildPublicMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = buildPublicMetadata({
+  title: "Legal, Fair Play & Governance Portal",
+  description:
+    "Official Abay Chess governance portal: Terms of Service, Privacy Policy, ETB Payment & Net Withdrawal Guarantee schedules, and open-source attributions.",
+  path: "/legal",
+  keywords: [
+    "Abay Chess legal",
+    "Abay Chess terms of service",
+    "Abay Chess payment policy",
+    "chess fair play rules",
+  ],
+});
 
 const DOCUMENTS = [
   {
@@ -34,6 +51,13 @@ const DOCUMENTS = [
 export default function LegalOverviewPage() {
   return (
     <div className="space-y-8 sm:space-y-10 max-w-5xl mx-auto">
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Legal Center", path: "/legal" },
+        ])}
+      />
+
       {/* Hero Banner */}
       <div className="rounded-3xl border border-border/80 bg-gradient-to-br from-card/90 via-card/60 to-primary/5 p-6 sm:p-10 backdrop-blur-md shadow-sm">
         <div className="inline-flex items-center gap-2 rounded-xl bg-primary/10 px-3 py-1 text-xs font-bold text-primary mb-4">
@@ -44,7 +68,9 @@ export default function LegalOverviewPage() {
           Abay Chess Legal &amp; Policy Portal
         </h1>
         <p className="mt-3 max-w-2xl text-sm sm:text-base text-muted-foreground leading-relaxed">
-          Welcome to the authoritative legal documentation and governance center for Abay Chess. We operate with radical transparency, zero platform markup on deposits and withdrawals, and strict financial ledger integrity.
+          Welcome to the authoritative legal documentation and governance center for Abay Chess. We
+          operate with radical transparency, zero platform markup on deposits and withdrawals, and
+          strict financial ledger integrity.
         </p>
 
         <div className="mt-6 flex flex-wrap gap-4 text-xs font-semibold text-muted-foreground">
@@ -98,6 +124,50 @@ export default function LegalOverviewPage() {
           );
         })}
       </div>
+
+      {/* Open-Source & 3D Asset Attributions */}
+      <section
+        aria-labelledby="legal-attributions"
+        className="rounded-3xl border border-border/80 bg-card/70 p-6 sm:p-8 space-y-4"
+      >
+        <div className="flex items-center gap-2">
+          <Scale className="size-4.5 text-primary" aria-hidden />
+          <h2 id="legal-attributions" className="text-lg font-bold text-foreground">
+            Open-Source &amp; 3D Asset Attributions
+          </h2>
+        </div>
+        <ul className="space-y-2 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+          <li>
+            <strong className="text-foreground">3D Chess Pieces:</strong> {PIECE_MODEL_CREDIT.text} (
+            <a
+              href={PIECE_MODEL_CREDIT.authorUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              Poly Pizza
+            </a>{" "}
+            ·{" "}
+            <a
+              href={PIECE_MODEL_CREDIT.licenseUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              CC BY 3.0
+            </a>
+            ).
+          </li>
+          <li>
+            <strong className="text-foreground">Room Environments:</strong> HDRIs from Poly Haven
+            under CC0 public domain dedication.
+          </li>
+          <li>
+            <strong className="text-foreground">Chess Engine:</strong> Stockfish 18 and Stockfish 11
+            under the GNU General Public License v3.0 (GPL-3.0).
+          </li>
+        </ul>
+      </section>
     </div>
   );
 }

@@ -77,7 +77,7 @@ function maskPii(value: string | undefined | null, unmasked: boolean): string {
 
 export interface AdminFinanceOpsSectionProps {
   unmaskedPii: boolean;
-  onTogglePii: () => void;
+  onTogglePii: () => Promise<void> | void;
   onInspectPlayer: (playerId: Id<"players">) => void;
 }
 

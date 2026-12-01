@@ -19,8 +19,56 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { initials } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 
+export interface TransactionDrawerData {
+  id?: string;
+  _id?: string;
+  type?: string;
+  entryType?: string;
+  referenceType?: string;
+  isCredit?: boolean;
+  amountEtb?: number;
+  amountSantims?: number;
+  amount?: number | string;
+  feeEtb?: number;
+  providerFeeSantims?: number;
+  fee?: number | string;
+  netEtb?: number;
+  netAmountEtb?: number;
+  status?: string;
+  reference?: string;
+  referenceId?: string;
+  txRef?: string;
+  internalTxRef?: string;
+  providerRef?: string;
+  chapaRef?: string;
+  providerTxId?: string;
+  providerReference?: string;
+  idempotencyKey?: string;
+  idempotency_key?: string;
+  method?: string;
+  provider?: string;
+  payoutMethod?: string;
+  channel?: string;
+  username?: string;
+  playerName?: string;
+  userAvatarUrl?: string;
+  avatarUrl?: string;
+  user?: {
+    _id?: string;
+    id?: string;
+    username?: string;
+    avatarUrl?: string;
+  };
+  userId?: string;
+  playerId?: string;
+  timestamp?: number;
+  createdAt?: number;
+  _creationTime?: number;
+  description?: string;
+}
+
 export interface TransactionDetailDrawerProps {
-  transaction: any | null;
+  transaction: TransactionDrawerData | null;
   isOpen: boolean;
   onClose: () => void;
   onInspectPlayer?: (playerId: string) => void;

@@ -125,7 +125,8 @@ export default defineSchema({
     .index("by_isFairPlayBanned_and_rating", ["isFairPlayBanned", "rating"])
     .index("by_isFairPlayBanned_and_createdAt", ["isFairPlayBanned", "createdAt"])
     .index("by_profileCompleted", ["profileCompleted"])
-    .index("by_displayName", ["displayName"]),
+    .index("by_displayName", ["displayName"])
+    .index("by_createdAt", ["createdAt"]),
 
   // ------------------------------------------------------------------ queue
   queue: defineTable({
@@ -212,6 +213,9 @@ export default defineSchema({
     lastTickAt: v.optional(v.number()),
     clockVersion: v.optional(v.number()),
     firstMoveDeadlineAt: v.optional(v.number()),
+    isTest: v.optional(v.boolean()),
+    excludedFromStats: v.optional(v.boolean()),
+    paymentFailed: v.optional(v.boolean()),
   })
     // `mode` leads so ai/local rows can never occupy the window listLive and the
     // abandon sweep read — an idle vs-AI game must not hide a live online one.
@@ -220,7 +224,9 @@ export default defineSchema({
     .index("by_blackId_and_createdAt", ["blackId", "createdAt"])
     // (owner, status): the FR-26 active-game lookup, O(1) instead of a 100-row scan.
     .index("by_whiteId_and_status", ["whiteId", "status"])
-    .index("by_blackId_and_status", ["blackId", "status"]),
+    .index("by_blackId_and_status", ["blackId", "status"])
+    .index("by_status", ["status"])
+    .index("by_createdAt", ["createdAt"]),
 
   // --------------------------------------------------------------- presence
   // Heartbeats and spectator tracking live here, NOT on `games`: patching the game
@@ -348,7 +354,9 @@ export default defineSchema({
     amount: v.number(),
     transferred: v.boolean(),
     createdAt: v.number(),
-  }).index("by_transferred", ["transferred"]),
+  })
+    .index("by_transferred", ["transferred"])
+    .index("by_createdAt", ["createdAt"]),
 
   // ------------------------------------------------------------- challenges
   challenges: defineTable({
@@ -363,11 +371,13 @@ export default defineSchema({
     status: v.union(v.literal("pending"), v.literal("accepted"), v.literal("declined"), v.literal("cancelled"), v.literal("expired")),
     gameId: v.optional(v.id("games")),
     createdAt: v.number(),
+    expiresAt: v.optional(v.number()),
     respondedAt: v.optional(v.number()),
   })
     .index("by_toId_and_status", ["toId", "status"])
     .index("by_fromId_and_status", ["fromId", "status"])
-    .index("by_parentGameId", ["parentGameId"]),
+    .index("by_parentGameId", ["parentGameId"])
+    .index("by_status_and_createdAt", ["status", "createdAt"]),
 
   // ----------------------------------------------------------- notifications
   notifications: defineTable({
@@ -382,6 +392,10 @@ export default defineSchema({
       v.literal("challenge_received"),
       v.literal("challenge_declined"),
       v.literal("challenge_accepted"),
+      v.literal("challenge_expired"),
+      v.literal("rematch_received"),
+      v.literal("rematch_accepted"),
+      v.literal("rematch_declined"),
       v.literal("friend_request"),
       v.literal("friend_accepted"),
       v.literal("chapa_payment_verified"),
@@ -391,12 +405,29 @@ export default defineSchema({
     title: v.string(),
     message: v.string(),
     link: v.optional(v.string()),
+    actionKind: v.optional(
+      v.union(
+        v.literal("challenge"),
+        v.literal("rematch"),
+        v.literal("game"),
+        v.literal("friend_request"),
+        v.literal("wallet"),
+        v.literal("system")
+      )
+    ),
+    challengeId: v.optional(v.id("challenges")),
+    gameId: v.optional(v.id("games")),
+    parentGameId: v.optional(v.id("games")),
+    friendshipId: v.optional(v.id("friendships")),
+    txReference: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
     read: v.boolean(),
     createdAt: v.number(),
   })
     .index("by_userId_and_read", ["userId", "read"])
     .index("by_userId", ["userId"])
-    .index("by_userId_and_createdAt", ["userId", "createdAt"]),
+    .index("by_userId_and_createdAt", ["userId", "createdAt"])
+    .index("by_challengeId", ["challengeId"]),
 
   // --------------------------------------------------------- chapaPayments
   chapaPayments: defineTable({
@@ -482,7 +513,8 @@ export default defineSchema({
     .index("by_providerTxId", ["providerTxId"])
     .index("by_userId_and_status", ["userId", "status"])
     .index("by_userId_and_createdAt", ["userId", "createdAt"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_createdAt", ["createdAt"]),
 
   // --------------------------------------------------- financialWithdrawals
   // Provider-agnostic withdrawal records with reservation accounting.
@@ -514,7 +546,8 @@ export default defineSchema({
     .index("by_providerTransferId", ["providerTransferId"])
     .index("by_userId_and_status", ["userId", "status"])
     .index("by_userId_and_createdAt", ["userId", "createdAt"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_createdAt", ["createdAt"]),
 
   // ----------------------------------------------------- financialAuditLogs
   // Immutable audit trail for admin balance adjustments, freeze actions, and config.
@@ -527,7 +560,8 @@ export default defineSchema({
       v.literal("manual_adjustment"),
       v.literal("config_update"),
       v.literal("reconciliation_override"),
-      v.literal("wallet_restrictions_update")
+      v.literal("wallet_restrictions_update"),
+      v.literal("view_pii")
     ),
     targetUserId: v.optional(v.id("players")),
     amountSantims: v.optional(v.number()),
@@ -1107,5 +1141,18 @@ export default defineSchema({
     .index("by_clerkId", ["clerkId"])
     .index("by_email", ["email"])
     .index("by_role", ["role"]),
+
+  // 18. siteStats (O(1) pre-aggregated counters for public landing statistics)
+  siteStats: defineTable({
+    key: v.string(), // "landing_games"
+    realMoneyGames: v.number(),
+    freeGames: v.number(),
+    aiGames: v.number(),
+    localGames: v.number(),
+    unclassifiedGames: v.number(),
+    excludedGames: v.number(),
+    totalPlayedGames: v.number(),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
 });
 

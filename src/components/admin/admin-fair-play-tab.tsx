@@ -81,7 +81,7 @@ export function AdminFairPlayTab() {
       toast.success(labelMap[selectedAction.action]);
       setSelectedAction(null);
       setAdminNote("");
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to execute fair play action"));
     } finally {
       setIsActing(false);

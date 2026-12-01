@@ -37,7 +37,11 @@ export default function AdminPortalError({
         <div className="space-y-1">
           <h1 className="text-lg font-bold">Admin Console Error</h1>
           <p className="text-xs text-muted-foreground font-mono break-all">
-            {error?.message || "Unexpected administrative error"}
+            {process.env.NODE_ENV === "development"
+              ? error?.message || "Unexpected administrative error"
+              : error?.digest
+                ? `Unexpected administrative error (Ref: ${error.digest})`
+                : "Unexpected administrative error"}
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">

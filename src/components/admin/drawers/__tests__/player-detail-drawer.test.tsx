@@ -11,11 +11,11 @@ const mockSetRestrictions = vi.hoisted(() => vi.fn());
 const mockTakeFairPlayAction = vi.hoisted(() => vi.fn());
 
 vi.mock("convex/react", () => ({
-  useMutation: (_fn: any) => {
-    return (_args: any) => mockSetRestrictions(_args);
+  useMutation: () => {
+    return (args: unknown) => mockSetRestrictions(args);
   },
-  useQuery: (_fn: any, args: any) => {
-    if (args && args.playerId) {
+  useQuery: (_fn: unknown, args: { playerId?: unknown } | "skip") => {
+    if (args !== "skip" && args && args.playerId) {
       return mockGetPlayerDetails(args);
     }
     return null;
@@ -57,7 +57,7 @@ const samplePlayerDetails = {
     recentTransactions: [
       {
         _id: "tx_mock_1",
-        entryType: "credit",
+        entryType: "deposit_credit",
         amountSantims: 50000,
         amountEtb: 500,
         referenceType: "deposit",
@@ -67,7 +67,7 @@ const samplePlayerDetails = {
       },
       {
         _id: "tx_mock_2",
-        entryType: "debit",
+        entryType: "withdrawal_complete",
         amountSantims: 20000,
         amountEtb: 200,
         referenceType: "withdrawal",

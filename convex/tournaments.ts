@@ -3,19 +3,21 @@
 
 import { Chess } from "chess.js";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 import { DEFAULT_FEN } from "./lib/constants";
 import { parseTimeControlKey, classifyOnline } from "./lib/timeControl";
 import { buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
+import { assertFeatureEnabled } from "./lib/featureFlags";
 
 export const listTournaments = query({
   args: {
     status: v.optional(v.string()), // "all" | "active" | "upcoming" | "completed"
   },
   handler: async (ctx, args) => {
-    let q = ctx.db.query("tournaments");
+    assertFeatureEnabled("tournaments");
+    const q = ctx.db.query("tournaments");
     const all = await q.order("desc").collect();
 
     // Auto-update statuses based on timestamps
@@ -50,6 +52,7 @@ export const listTournamentsPaginated = query({
     pageSize: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("tournaments");
     const pageSize = clampPageSize(args.pageSize);
     const all = await ctx.db
       .query("tournaments")
@@ -99,6 +102,7 @@ export const myTournamentHistoryPaginated = query({
     pageSize: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("tournaments");
     const pageSize = clampPageSize(args.pageSize);
     const player = await optionalPlayer(ctx);
     if (!player) {
@@ -155,6 +159,7 @@ export const myTournamentHistoryPaginated = query({
 export const getTournament = query({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("tournaments");
     const tournament = await ctx.db.get("tournaments", args.tournamentId);
     if (!tournament) return null;
 
@@ -229,10 +234,14 @@ export const getTournament = query({
 export const joinTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("tournaments");
     const player = await requirePlayer(ctx);
+    if (player.isFairPlayBanned) throw new Error("account-banned-fair-play");
     const tournament = await ctx.db.get("tournaments", args.tournamentId);
     if (!tournament) throw new Error("tournament-not-found");
-    if (tournament.status === "completed") throw new Error("tournament-completed");
+    if (tournament.status === "completed" || Date.now() >= tournament.endsAt) {
+      throw new Error("tournament-completed");
+    }
 
     const existing = await ctx.db
       .query("tournamentParticipants")
@@ -271,6 +280,7 @@ export const joinTournament = mutation({
 export const leaveTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("tournaments");
     const player = await requirePlayer(ctx);
     const participant = await ctx.db
       .query("tournamentParticipants")
@@ -299,6 +309,7 @@ export const setPaused = mutation({
     paused: v.boolean(),
   },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("tournaments");
     const player = await requirePlayer(ctx);
     const participant = await ctx.db
       .query("tournamentParticipants")
@@ -317,9 +328,17 @@ export const setPaused = mutation({
 export const pairNextMatch = mutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("tournaments");
     const player = await requirePlayer(ctx);
+    if (player.isFairPlayBanned) throw new Error("account-banned-fair-play");
     const tournament = await ctx.db.get("tournaments", args.tournamentId);
     if (!tournament) throw new Error("tournament-not-found");
+
+    const now = Date.now();
+    if (now < tournament.startsAt) throw new Error("tournament-not-started");
+    if (tournament.status === "completed" || now >= tournament.endsAt) {
+      throw new Error("tournament-ended");
+    }
 
     const me = await ctx.db
       .query("tournamentParticipants")
@@ -345,21 +364,23 @@ export const pairNextMatch = mutation({
     const candidates = await ctx.db
       .query("tournamentParticipants")
       .withIndex("by_tournamentId_and_score", (q) => q.eq("tournamentId", args.tournamentId))
-      .collect();
+      .take(200);
 
-    const opponent = candidates.find(
-      (c) =>
-        c.playerId !== player._id &&
-        !c.isPaused &&
-        !c.activeGameId,
-    );
+    const eligible: typeof candidates = [];
+    for (const c of candidates) {
+      if (c.playerId === player._id || c.isPaused || c.activeGameId) continue;
+      const oppPlayer = await ctx.db.get("players", c.playerId);
+      if (oppPlayer && !oppPlayer.isFairPlayBanned) {
+        eligible.push(c);
+      }
+    }
+    const opponent = eligible[0];
 
     if (!opponent) {
       return { gameId: null, isNew: false, message: "Waiting for an opponent..." };
     }
 
     // Pair me and opponent!
-    const now = Date.now();
     const meIsWhite = Math.random() < 0.5;
     const whiteId = meIsWhite ? me.playerId : opponent.playerId;
     const blackId = meIsWhite ? opponent.playerId : me.playerId;
@@ -386,7 +407,7 @@ export const pairNextMatch = mutation({
       baseTimeMs: tc.baseTimeMs,
       incrementMs: tc.incrementMs,
       delayMs: tc.delayMs,
-      timeCategory: classifyOnline(tc) as any,
+      timeCategory: classifyOnline(tc),
       clockMode: "fischer",
       whiteTimeMs: tc.baseTimeMs,
       blackTimeMs: tc.baseTimeMs,
@@ -413,7 +434,7 @@ export const pairNextMatch = mutation({
   },
 });
 
-export const recordMatchResult = mutation({
+export const recordMatchResult = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),
     gameId: v.id("games"),
@@ -529,7 +550,7 @@ export const recordMatchResult = mutation({
   },
 });
 
-export const seedTournaments = mutation({
+export const seedTournaments = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();

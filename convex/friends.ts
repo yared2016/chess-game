@@ -3,7 +3,8 @@
 // Supports: friend requests, accept/reject/cancel/remove, block/unblock,
 // friends list, and online status. Every mutation verifies ownership.
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 import { createNotification } from "./notifications";
 import { postLedgerEntry } from "./ledger";
@@ -46,8 +47,18 @@ export const sendRequest = mutation({
         // Allow re-sending if previously rejected
         await ctx.db.patch(existing._id, {
           requesterId: player._id,
+          recipientId: args.toPlayerId,
           status: "pending",
           updatedAt: Date.now(),
+        });
+        await createNotification(ctx, {
+          userId: args.toPlayerId,
+          type: "friend_request",
+          title: "Friend Request",
+          message: `${player.username} sent you a friend request`,
+          link: `/profile/${encodeURIComponent(player.username)}`,
+          friendshipId: existing._id,
+          actionKind: "friend_request",
         });
         return existing._id;
       }
@@ -63,10 +74,12 @@ export const sendRequest = mutation({
 
     await createNotification(ctx, {
       userId: args.toPlayerId,
-      type: "friend_request" as any,
+      type: "friend_request",
       title: "Friend Request",
       message: `${player.username} sent you a friend request`,
       link: `/profile/${encodeURIComponent(player.username)}`,
+      friendshipId,
+      actionKind: "friend_request",
     });
 
     return friendshipId;
@@ -97,10 +110,12 @@ export const respond = mutation({
 
       await createNotification(ctx, {
         userId: friendship.requesterId,
-        type: "friend_accepted" as any,
+        type: "friend_accepted",
         title: "Friend Request Accepted",
         message: `${player.username} accepted your friend request`,
         link: `/profile/${encodeURIComponent(player.username)}`,
+        friendshipId: args.friendshipId,
+        actionKind: "system",
       });
     } else {
       await ctx.db.patch(args.friendshipId, {
@@ -522,14 +537,14 @@ export const isFriend = query({
 
 // ---------------------------------------------------------------- helpers
 async function findFriendship(
-  ctx: { db: any },
-  playerA: any,
-  playerB: any,
+  ctx: QueryCtx | MutationCtx,
+  playerA: Id<"players">,
+  playerB: Id<"players">,
 ) {
   // Check both directions since either could be requester
   const aToB = await ctx.db
     .query("friendships")
-    .withIndex("by_requesterId_and_recipientId", (q: any) =>
+    .withIndex("by_requesterId_and_recipientId", (q) =>
       q.eq("requesterId", playerA).eq("recipientId", playerB)
     )
     .first();
@@ -537,7 +552,7 @@ async function findFriendship(
 
   const bToA = await ctx.db
     .query("friendships")
-    .withIndex("by_requesterId_and_recipientId", (q: any) =>
+    .withIndex("by_requesterId_and_recipientId", (q) =>
       q.eq("requesterId", playerB).eq("recipientId", playerA)
     )
     .first();

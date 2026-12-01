@@ -5,6 +5,7 @@ import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { describeConvexError } from "@/lib/errors";
 import {
   ArrowDownLeft,
   Loader2,
@@ -27,7 +28,7 @@ interface WithdrawModalProps {
 
 const PRESET_AMOUNTS = [100, 250, 500, 1000];
 
-type PayoutChannel = "telebirr" | "cbe_bank" | "cbe_birr";
+type PayoutChannel = "telebirr" | "cbe_bank";
 
 export function WithdrawModal({
   isOpen,
@@ -46,7 +47,7 @@ export function WithdrawModal({
   const { isAuthenticated } = useConvexAuth();
   const me = useQuery(api.players.me, isAuthenticated ? {} : "skip");
   const eligibility = useQuery(
-    (api as any)["financial/eligibility"].getMyWithdrawalEligibility,
+    api.financial.eligibility.getMyWithdrawalEligibility,
     isAuthenticated ? {} : "skip"
   );
   const updatePayoutSettings = useMutation(api.players.updatePayoutSettings);
@@ -129,7 +130,7 @@ export function WithdrawModal({
       return;
     }
 
-    if (method === "telebirr" || method === "cbe_birr") {
+    if (method === "telebirr") {
       if (!/^(09|07|\+2519|\+2517)\d{8}$/.test(cleanAcc) && cleanAcc.length < 9) {
         toast.error("Please enter a valid phone number (e.g. 0912345678)");
         return;
@@ -167,18 +168,14 @@ export function WithdrawModal({
       setIsSubmittedSuccess(true);
       toast.success("Withdrawal request submitted successfully!");
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Failed to request withdrawal");
+      toast.error(describeConvexError(err, "Failed to request withdrawal"));
     } finally {
       setIsSubmitting(false);
     }
   }
 
   const channelLabel =
-    method === "telebirr"
-      ? "Telebirr"
-      : method === "cbe_bank"
-        ? "CBE Bank Account"
-        : "CBE Birr";
+    method === "telebirr" ? "Telebirr" : "CBE Bank Account";
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
@@ -194,7 +191,7 @@ export function WithdrawModal({
                 Withdraw Funds
               </h2>
               <p className="text-[11px] text-muted-foreground">
-                Manual payout via Telebirr, CBE Bank Account &amp; CBE Birr
+                Manual payout via Telebirr &amp; CBE Bank Account
               </p>
             </div>
           </div>
@@ -232,7 +229,7 @@ export function WithdrawModal({
                 <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block mb-2">
                   1. Select Payout Channel
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -265,23 +262,6 @@ export function WithdrawModal({
                     <img src="/images/banks/cbe.svg" alt="CBE Bank" className="size-6 object-contain" />
                     <span className="text-xs font-bold text-foreground">CBE Bank</span>
                     <span className="text-[10px] text-muted-foreground">Bank account</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMethod("cbe_birr");
-                      setCustomAccountNumber(null);
-                    }}
-                    className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border transition-all text-center cursor-pointer ${
-                      method === "cbe_birr"
-                        ? "border-amber-500 bg-amber-500/10 text-foreground ring-1 ring-amber-500/30"
-                        : "border-border bg-muted/20 hover:bg-muted/40 text-muted-foreground"
-                    }`}
-                  >
-                    <img src="/images/banks/cbe_birr.svg" alt="CBE Birr" className="size-6 object-contain" />
-                    <span className="text-xs font-bold text-foreground">CBE Birr</span>
-                    <span className="text-[10px] text-muted-foreground">Mobile wallet</span>
                   </button>
                 </div>
               </div>

@@ -11,6 +11,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { optionalPlayer, requireIdentity, requirePlayer } from "./lib/auth";
+import { recordGameCreatedInStats } from "./stats";
 import {
   ABANDON_SWEEP_LIMIT,
   ABANDON_TIMEOUT_MS,
@@ -43,6 +44,7 @@ import {
   startingSnapshot,
   toStoredLastMove,
   type Colour,
+  type EndReason,
   type Winner,
 } from "./lib/chess";
 import {
@@ -133,7 +135,7 @@ function buildGameSummaryRow(
     difficulty?: Difficulty;
     status: Doc<"games">["status"];
     winner?: Winner;
-    endReason?: any;
+    endReason?: Doc<"games">["endReason"];
     opponentName: string;
     opponentAvatarUrl: string | null;
     myColour: Colour | null;
@@ -164,7 +166,7 @@ function buildGameSummaryRow(
   if (includePgn) summary.pgn = game.pgn;
   if (game.difficulty !== undefined) summary.difficulty = game.difficulty;
   if (game.winner !== undefined) summary.winner = game.winner;
-  if (game.endReason !== undefined) summary.endReason = game.endReason as any;
+  if (game.endReason !== undefined) summary.endReason = game.endReason;
   if (game.endedAt !== undefined) summary.endedAt = game.endedAt;
   return summary;
 }
@@ -218,24 +220,27 @@ export const createAiGame = mutation({
     const now = Date.now();
     const snap = startingSnapshot();
     const playerColor: Colour = args.playerColor ?? (Math.random() < 0.5 ? "w" : "b");
-    return await ctx.db.insert("games", {
+    const gamePayload = {
       whiteId: playerColor === "w" ? player._id : null,
       blackId: playerColor === "b" ? player._id : null,
-      mode: "ai",
+      mode: "ai" as const,
       difficulty: args.difficulty,
       aiColor: otherColour(playerColor),
       fen: snap.fen,
       moves: [],
       pgn: snap.pgn,
       turn: snap.turn,
-      status: "active",
+      status: "active" as const,
       rated: true,
       undoCount: 0,
       hintsUsed: 0,
       spectatorCount: 0,
       createdAt: now,
       lastMoveAt: now,
-    });
+    };
+    const gameId = await ctx.db.insert("games", gamePayload);
+    await recordGameCreatedInStats(ctx, gamePayload, gameId);
+    return gameId;
   },
 });
 
@@ -249,23 +254,26 @@ export const createLocalGame = mutation({
     const trimmed = (args.playerTwoName ?? "").trim().slice(0, MAX_LOCAL_NAME_LENGTH);
     const now = Date.now();
     const snap = startingSnapshot();
-    return await ctx.db.insert("games", {
+    const gamePayload = {
       whiteId: player._id,
       blackId: null,
-      mode: "local",
+      mode: "local" as const,
       localPlayerTwoName: trimmed.length > 0 ? trimmed : DEFAULT_LOCAL_PLAYER_TWO_NAME,
       fen: snap.fen,
       moves: [],
       pgn: snap.pgn,
       turn: snap.turn,
-      status: "active",
+      status: "active" as const,
       rated: false,
       undoCount: 0,
       hintsUsed: 0,
       spectatorCount: 0,
       createdAt: now,
       lastMoveAt: now,
-    });
+    };
+    const gameId = await ctx.db.insert("games", gamePayload);
+    await recordGameCreatedInStats(ctx, gamePayload, gameId);
+    return gameId;
   },
 });
 
@@ -837,11 +845,11 @@ async function commitMove(
   lastMove: ReturnType<typeof toStoredLastMove>,
 ) {
   const now = Date.now();
-  let timedOutColour: 'w' | 'b' | null = null;
-  let finalClockState = undefined;
-  
-  // If the game has a clock, process it first
-  if (game.timeControlKey && game.clockMode !== 'none' && game.baseTimeMs !== undefined) {
+  let timedOutColour: "w" | "b" | null = null;
+  let finalClockState: ClockState | undefined = undefined;
+
+  // If the game has a clock, validate whether the mover's flag already fell before committing
+  if (game.timeControlKey && game.clockMode !== "none" && game.baseTimeMs !== undefined) {
     const config: ClockConfig = {
       baseTimeMs: game.baseTimeMs,
       incrementMs: game.incrementMs ?? 0,
@@ -855,40 +863,60 @@ async function commitMove(
       moveCount: game.moves.length,
       clockVersion: game.clockVersion ?? 0,
     };
-    
-    // First move of the game? Setup clock tick
+
     if (state.moveCount === 0) {
-      state.lastTickAt = now;
-      finalClockState = state; // Just start the clock, no time deducted
+      finalClockState = {
+        ...state,
+        lastTickAt: now,
+        moveCount: 1,
+        clockVersion: state.clockVersion + 1,
+      };
     } else {
       finalClockState = applyMoveToClockServer(state, config, now);
       timedOutColour = isTimedOut(finalClockState, now);
     }
   }
 
-  // Determine actual outcome
-  let outcome = gameStatus(chess);
-  
-  if (timedOutColour) {
-    // Clock timeout overrides normal game status
-    const timeoutRes = determineTimeoutResult(timedOutColour, chess.fen());
-    outcome = {
-      status: timeoutRes.winner === 'draw' ? 'draw' : 'checkmate', // map to valid gameStatus?
-      // Wait, let's just set the properties for finalizeGame
-      winner: timeoutRes.winner === 'draw' ? 'draw' : timeoutRes.winner,
-      endReason: timeoutRes.endReason as any,
-    } as any;
-    // Overwrite the normal outcome status
-    outcome.status = timeoutRes.winner === 'draw' ? 'draw' : 'abandoned';
-    if (timeoutRes.winner !== 'draw') {
-        outcome.status = 'abandoned'; // or 'resigned' - actually timeout maps to a win
-    }
+  // Flag fell before this move could land: finalize using the pre-move board state without appending the expired move
+  if (timedOutColour && finalClockState) {
+    const preMoveChess = replay(game.moves);
+    const timeoutRes = determineTimeoutResult(timedOutColour, preMoveChess.fen());
+    const timeoutStatus = timeoutRes.winner === "draw" ? "draw" : "abandoned";
+    const timeoutSnap = snapshot(preMoveChess, timeoutRes.winner);
+
+    await ctx.db.patch("games", game._id, {
+      whiteTimeMs: finalClockState.whiteTimeMs,
+      blackTimeMs: finalClockState.blackTimeMs,
+      lastTickAt: finalClockState.lastTickAt,
+      clockVersion: finalClockState.clockVersion,
+      pgn: timeoutSnap.pgn,
+    });
+
+    await finalizeGame(
+      ctx,
+      game,
+      {
+        status: timeoutStatus,
+        winner: timeoutRes.winner,
+        endReason: timeoutRes.endReason as EndReason,
+      },
+      { now },
+    );
+
+    return moveResult(
+      game.moves[game.moves.length - 1] ?? san,
+      timeoutStatus,
+      game.turn,
+      timeoutRes.winner,
+    );
   }
 
+  // Normal move landed cleanly
+  const outcome = gameStatus(chess);
   const winner = outcome.status === "active" ? undefined : outcome.winner;
   const snap = snapshot(chess, winner);
 
-  const patch: any = {
+  const patch: Record<string, unknown> = {
     fen: snap.fen,
     pgn: snap.pgn,
     turn: snap.turn,
@@ -905,7 +933,7 @@ async function commitMove(
     patch.clockVersion = finalClockState.clockVersion;
   }
 
-  await ctx.db.patch("games", game._id, patch);
+  await ctx.db.patch("games", game._id, patch as Partial<Doc<"games">>);
 
   if (outcome.status !== "active") {
     // Same transaction as the move (FR-49) — ratings can never be observed stale.
@@ -951,8 +979,8 @@ export const resign = mutation({
 });
 
 /**
- * Forfeits the game when a player's move clock expires (60 s).
- * The side whose turn it is loses by abandonment.
+ * Forfeits the game when a player's clock or turn abandon timer expires.
+ * Enforces Fischer clock remaining time for timed games and ABANDON_TIMEOUT_MS for untimed games.
  */
 export const claimTimeout = mutation({
   args: { gameId: v.id("games") },
@@ -960,15 +988,58 @@ export const claimTimeout = mutation({
   handler: async (ctx, args) => {
     const player = await requirePlayer(ctx);
     const game = await loadGame(ctx, args.gameId);
+    requireParticipant(game, player._id);
     if (game.status !== "active") return null;
 
     const now = Date.now();
+    const timedOutColour = game.turn;
+    const hasTimeControl = Boolean(
+      game.timeControlKey &&
+        game.clockMode !== "none" &&
+        game.baseTimeMs !== undefined,
+    );
+
+    if (hasTimeControl) {
+      const activeRemaining =
+        timedOutColour === "w"
+          ? (game.whiteTimeMs ?? game.baseTimeMs!)
+          : (game.blackTimeMs ?? game.baseTimeMs!);
+      const tickAnchor = game.lastTickAt ?? game.lastMoveAt;
+      const effectiveElapsed = Math.max(0, (now - tickAnchor) - (game.delayMs ?? 0));
+      const timeLeftMs = activeRemaining - effectiveElapsed;
+      if (timeLeftMs > 0) {
+        throw new Error("timer-not-expired");
+      }
+
+      const chess = replay(game.moves);
+      const timeoutRes = determineTimeoutResult(timedOutColour, chess.fen());
+      const status = timeoutRes.winner === "draw" ? "draw" : "abandoned";
+      const snap = snapshot(chess, timeoutRes.winner);
+
+      await finalizeGame(
+        ctx,
+        game,
+        {
+          status,
+          winner: timeoutRes.winner,
+          endReason: timeoutRes.endReason as EndReason,
+        },
+        {
+          now,
+          extra: {
+            pgn: snap.pgn,
+            ...(timedOutColour === "w" ? { whiteTimeMs: 0 } : { blackTimeMs: 0 }),
+          },
+        },
+      );
+      return null;
+    }
+
     const elapsed = now - game.lastMoveAt;
     if (elapsed < ABANDON_TIMEOUT_MS - 2500) {
       throw new Error("timer-not-expired");
     }
 
-    const timedOutColour = game.turn;
     const winner: Winner = otherColour(timedOutColour);
     const snap = snapshot(replay(game.moves), winner);
 

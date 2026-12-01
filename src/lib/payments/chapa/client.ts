@@ -41,8 +41,7 @@ export class ChapaClient {
   private baseUrl: string;
 
   constructor(secretKey?: string, baseUrl = "https://api.chapa.co/v1") {
-    this.secretKey =
-      secretKey || process.env.CHAPA_SECRET_KEY || "CHASECK_TEST-7HfqijyE7K2Vuej6AKjDRpvN7cCt31hT";
+    this.secretKey = secretKey || process.env.CHAPA_SECRET_KEY || "";
     this.baseUrl = baseUrl;
   }
 
@@ -128,7 +127,7 @@ export class ChapaClient {
   async verifyTransfer(reference: string): Promise<{
     status: string;
     message: unknown;
-    data?: ChapaTransferResponseData;
+    data?: ChapaTransferResponseData | Array<ChapaTransferResponseData | null>;
   }> {
     const res = await fetch(`${this.baseUrl}/transfers/verify/${encodeURIComponent(reference)}`, {
       method: "GET",

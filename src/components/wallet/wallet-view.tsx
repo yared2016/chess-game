@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useQuery, useMutation, useConvexAuth, useConvex } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { useIsMounted } from "@/lib/ui";
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { toast } from "sonner";
@@ -103,14 +104,15 @@ export function WalletView() {
   const { isAuthenticated } = useConvexAuth();
   const searchParams = useSearchParams();
   const verifyRef = searchParams?.get("verifyRef") || searchParams?.get("tx_ref");
+  const deepLinkTab = searchParams?.get("tab");
+  const deepLinkTxId = searchParams?.get("txId");
 
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isMounted = useIsMounted();
 
   // Date Range State
-  const [datePreset, setDatePreset] = useState<DatePreset>("7days");
+  const [datePreset, setDatePreset] = useState<DatePreset>(() =>
+    deepLinkTxId ? "allTime" : "7days",
+  );
   const [isDateDropdownOpen, setIsDateDropdownOpen] = useState(false);
   const [customStart, setCustomStart] = useState<string>("");
   const [customEnd, setCustomEnd] = useState<string>("");
@@ -237,19 +239,43 @@ export function WalletView() {
     }
   }, [isAuthenticated, ensureWallet]);
 
-  // Clean up legacy URL search params if present
+  const [targetTxId, setTargetTxId] = useState<string | null>(() => deepLinkTxId ?? null);
+
+  // Clean up legacy URL search params and trigger deep-linked history focus
   useEffect(() => {
-    if (!verifyRef) return;
+    if (!verifyRef && !deepLinkTab && !deepLinkTxId) return;
+
+    if (deepLinkTab === "history" || deepLinkTxId) {
+      const section = document.getElementById("recent-transactions-section");
+      section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete("verifyRef");
       url.searchParams.delete("tx_ref");
       url.searchParams.delete("status");
+      url.searchParams.delete("tab");
+      url.searchParams.delete("txId");
       window.history.replaceState({}, "", url.pathname + (url.search ? url.search : ""));
     } catch {
       // ignore
     }
-  }, [verifyRef]);
+  }, [verifyRef, deepLinkTab, deepLinkTxId]);
+
+  const matchedDeepLinkTx = useMemo(() => {
+    if (!targetTxId || !transactions) return null;
+    return (
+      transactions.find(
+        (tx) =>
+          tx.id === targetTxId ||
+          tx.reference === targetTxId ||
+          tx.reference.includes(targetTxId),
+      ) ?? null
+    );
+  }, [targetTxId, transactions]);
+
+  const effectiveSelectedTx = selectedTx ?? matchedDeepLinkTx;
 
   // Balances
   const availableBal = overview?.availableBalance ?? 0;
@@ -297,7 +323,7 @@ export function WalletView() {
         return;
       }
       exportTransactionsToCsv(
-        exportRows.map((t: any) => ({
+        exportRows.map((t) => ({
           timestamp: t.timestamp,
           type: t.type,
           amountEtb: t.amountEtb,
@@ -918,7 +944,7 @@ export function WalletView() {
             ========================================================= */}
         <div className="space-y-2 sm:hidden">
           {transactions && transactions.length > 0 ? (
-            transactions.map((tx: any) => (
+            transactions.map((tx) => (
               <div
                 key={tx.id}
                 onClick={() =>
@@ -931,7 +957,7 @@ export function WalletView() {
                     amountEtb: safeNum(tx.amountEtb),
                     feeEtb: safeNum(tx.feeEtb),
                     netEtb: safeNum(tx.netEtb),
-                    status: tx.status as any,
+                    status: tx.status as TransactionDetail["status"],
                     method: tx.method,
                     reference: tx.reference,
                     description: tx.description,
@@ -1023,7 +1049,7 @@ export function WalletView() {
             </thead>
             <tbody className="divide-y divide-border/40">
               {transactions && transactions.length > 0 ? (
-                transactions.map((tx: any) => (
+                transactions.map((tx) => (
                   <tr
                     key={tx.id}
                     onClick={() =>
@@ -1036,7 +1062,7 @@ export function WalletView() {
                         amountEtb: safeNum(tx.amountEtb),
                         feeEtb: safeNum(tx.feeEtb),
                         netEtb: safeNum(tx.netEtb),
-                        status: tx.status as any,
+                        status: tx.status as TransactionDetail["status"],
                         method: tx.method,
                         reference: tx.reference,
                         description: tx.description,
@@ -1135,10 +1161,13 @@ export function WalletView() {
           onClose={() => setIsWithdrawModalOpen(false)}
         />
       )}
-      {selectedTx && (
+      {effectiveSelectedTx && (
         <TransactionDetailModal
-          transaction={selectedTx}
-          onClose={() => setSelectedTx(null)}
+          transaction={effectiveSelectedTx}
+          onClose={() => {
+            setSelectedTx(null);
+            setTargetTxId(null);
+          }}
         />
       )}
     </div>

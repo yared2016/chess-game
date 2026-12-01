@@ -88,7 +88,7 @@ describe("ChapaAdapter Transfer Verification & Test Mode Handling", () => {
     vi.spyOn(mockClient, "verifyTransfer").mockResolvedValue({
       message: "Transfer details (Test Mode)",
       status: "success",
-      data: [null] as any,
+      data: [null],
     });
 
     const adapter = new ChapaAdapter({
@@ -106,7 +106,7 @@ describe("ChapaAdapter Transfer Verification & Test Mode Handling", () => {
     vi.spyOn(mockClient, "verifyTransfer").mockResolvedValue({
       message: "Transfer details (Test Mode)",
       status: "success",
-      data: [null] as any,
+      data: [null],
     });
 
     const adapter = new ChapaAdapter({
@@ -129,7 +129,7 @@ describe("ChapaAdapter Transfer Verification & Test Mode Handling", () => {
         status: "success",
         amount: "1000",
         currency: "ETB",
-      } as any,
+      },
     });
 
     const adapter = new ChapaAdapter({
@@ -155,7 +155,7 @@ describe("ChapaAdapter Transfer Verification & Test Mode Handling", () => {
           amount: "500",
           currency: "ETB",
         },
-      ] as any,
+      ],
     });
 
     const adapter = new ChapaAdapter({

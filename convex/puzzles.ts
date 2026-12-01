@@ -2,13 +2,17 @@
 // Queries and mutations for tactical puzzles, daily puzzle, and puzzle Elo/streaks.
 
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import { optionalPlayer, requirePlayer } from "./lib/auth";
 import { START_RATING, applyDelta } from "./lib/elo";
 import { TACTICAL_PUZZLES_DATA, type TacticalPuzzleDef } from "./puzzlesData";
 import { buildOffsetPage, clampPageSize } from "./lib/pagination";
+import { withRateLimit } from "./rateLimit";
+import { assertFeatureEnabled } from "./lib/featureFlags";
 
 const K_PUZZLE = 24;
+type PuzzleRecord = Doc<"puzzles"> | TacticalPuzzleDef;
 
 export function puzzleRatingDelta(
   playerRating: number,
@@ -30,13 +34,11 @@ export const listPuzzles = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("puzzles");
     // Check if puzzles are in DB, otherwise use static data
-    let dbPuzzles = await ctx.db.query("puzzles").collect();
-    if (dbPuzzles.length === 0) {
-      dbPuzzles = TACTICAL_PUZZLES_DATA as any;
-    }
-
-    let results = dbPuzzles;
+    const dbPuzzles = await ctx.db.query("puzzles").take(500);
+    let results: ReadonlyArray<PuzzleRecord> =
+      dbPuzzles.length > 0 ? dbPuzzles : TACTICAL_PUZZLES_DATA;
 
     if (args.theme && args.theme !== "all") {
       results = results.filter((p) => p.themes.includes(args.theme!));
@@ -67,13 +69,11 @@ export const listPuzzlesPaginated = query({
     pageSize: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("puzzles");
     const pageSize = clampPageSize(args.pageSize);
-    let dbPuzzles = await ctx.db.query("puzzles").collect();
-    if (dbPuzzles.length === 0) {
-      dbPuzzles = TACTICAL_PUZZLES_DATA as any;
-    }
-
-    let results = dbPuzzles;
+    const dbPuzzles = await ctx.db.query("puzzles").take(500);
+    let results: ReadonlyArray<PuzzleRecord> =
+      dbPuzzles.length > 0 ? dbPuzzles : TACTICAL_PUZZLES_DATA;
     if (args.theme && args.theme !== "all") {
       results = results.filter((p) => p.themes.includes(args.theme!));
     }
@@ -89,7 +89,7 @@ export const listPuzzlesPaginated = query({
       }
     }
 
-    return buildOffsetPage(results, args.page, pageSize);
+    return buildOffsetPage([...results], args.page, pageSize);
   },
 });
 
@@ -99,6 +99,7 @@ export const listPuzzlesPaginated = query({
 export const getPuzzleById = query({
   args: { puzzleId: v.string() },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("puzzles");
     const puzzle = await ctx.db
       .query("puzzles")
       .withIndex("by_puzzleId", (q) => q.eq("puzzleId", args.puzzleId))
@@ -118,6 +119,7 @@ export const getPuzzleById = query({
 export const getDailyPuzzle = query({
   args: {},
   handler: async (ctx) => {
+    assertFeatureEnabled("puzzles");
     const today = new Date().toISOString().slice(0, 10);
     let hash = 0;
     for (let i = 0; i < today.length; i++) {
@@ -125,8 +127,9 @@ export const getDailyPuzzle = query({
       hash |= 0;
     }
 
-    const allPuzzles = await ctx.db.query("puzzles").collect();
-    const pool = allPuzzles.length > 0 ? allPuzzles : (TACTICAL_PUZZLES_DATA as any);
+    const allPuzzles = await ctx.db.query("puzzles").take(500);
+    const pool: ReadonlyArray<PuzzleRecord> =
+      allPuzzles.length > 0 ? allPuzzles : TACTICAL_PUZZLES_DATA;
     const index = Math.abs(hash) % pool.length;
     const daily = pool[index];
 
@@ -158,6 +161,7 @@ export const getDailyPuzzle = query({
 export const getPlayerPuzzleStats = query({
   args: {},
   handler: async (ctx) => {
+    assertFeatureEnabled("puzzles");
     const player = await optionalPlayer(ctx);
     if (!player) {
       return {
@@ -195,10 +199,18 @@ export const recordAttempt = mutation({
     timeTakenMs: v.number(),
   },
   handler: async (ctx, args) => {
+    assertFeatureEnabled("puzzles");
     const player = await requirePlayer(ctx);
+    await withRateLimit(ctx, player._id, "puzzle_attempt", {
+      limit: 30,
+      windowMs: 60_000,
+    });
+    if (!Number.isFinite(args.timeTakenMs) || args.timeTakenMs < 0) {
+      throw new Error("invalid-time-taken");
+    }
 
     // Look up puzzle
-    let puzzle = await ctx.db
+    const puzzle = await ctx.db
       .query("puzzles")
       .withIndex("by_puzzleId", (q) => q.eq("puzzleId", args.puzzleId))
       .first();
@@ -257,7 +269,7 @@ export const recordAttempt = mutation({
 /**
  * Seed database with initial tactical puzzles if not already populated.
  */
-export const seedPuzzles = mutation({
+export const seedPuzzles = internalMutation({
   args: {},
   handler: async (ctx) => {
     let inserted = 0;

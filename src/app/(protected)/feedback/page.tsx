@@ -4,7 +4,7 @@ import { FeedbackView } from "@/components/feedback/feedback-view";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata: Metadata = {
-  title: "Player Feedback · Abay Chess",
+  title: "Player Feedback",
   description: "Share feedback, report problems, and propose features for Abay Chess.",
 };
 

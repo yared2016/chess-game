@@ -19,10 +19,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import Link from "next/link";
+import type { LucideIcon } from "lucide-react";
 
 export function LegalPoliciesCard() {
-  const policies = useQuery((api as any).policies.listPoliciesForAdmin, {});
-  const savePolicy = useMutation((api as any).policies.savePolicy);
+  const policies = useQuery(api.policies.listPoliciesForAdmin, {});
+  const savePolicy = useMutation(api.policies.savePolicy);
 
   const [selectedSlug, setSelectedSlug] = useState<string>("terms");
   const [isEditing, setIsEditing] = useState(false);
@@ -32,7 +33,7 @@ export function LegalPoliciesCard() {
   const [editedStatus, setEditedStatus] = useState<"draft" | "published" | "archived">("published");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const currentPolicy = policies?.find((p: any) => p.slug === selectedSlug);
+  const currentPolicy = policies?.find((p) => p.slug === selectedSlug);
 
   const handleSelectPolicy = (slug: string) => {
     setSelectedSlug(slug);
@@ -78,7 +79,7 @@ export function LegalPoliciesCard() {
     }
   };
 
-  const SLUG_ICONS: Record<string, any> = {
+  const SLUG_ICONS: Record<string, LucideIcon> = {
     terms: FileText,
     privacy: Lock,
     payments: Coins,
@@ -117,7 +118,7 @@ export function LegalPoliciesCard() {
 
       {/* Policy Selector Tabs */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {policies?.map((pol: any) => {
+        {policies?.map((pol) => {
           const Icon = SLUG_ICONS[pol.slug] ?? FileText;
           const isSelected = pol.slug === selectedSlug;
           return (

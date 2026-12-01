@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConvexAuth } from "convex/react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -30,27 +30,25 @@ type PaymentState =
   | "pending"
   | "failed";
 
+interface ChapaVerifyResult {
+  status?: string;
+  creditEtb?: number;
+  error?: string;
+  [key: string]: unknown;
+}
+
 export function ChapaTestPayment() {
   const { isAuthenticated } = useConvexAuth();
   const [state, setState] = useState<PaymentState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [txRef, setTxRef] = useState<string | null>(null);
-  const [verifyResult, setVerifyResult] = useState<any>(null);
+  const [verifyResult, setVerifyResult] = useState<ChapaVerifyResult | null>(null);
 
   const searchParams = useSearchParams();
   const returnTxRef = searchParams?.get("tx_ref");
   const feePercent = getChapaFeeRatePercent();
 
-  // Auto-verify on return
-  const [hasVerified, setHasVerified] = useState(false);
-  if (returnTxRef && !hasVerified && state === "idle") {
-    setHasVerified(true);
-    setTxRef(returnTxRef);
-    setState("verifying");
-    verifyPayment(returnTxRef);
-  }
-
-  async function verifyPayment(ref: string) {
+  const verifyPayment = useCallback(async (ref: string) => {
     setState("verifying");
     setError(null);
 
@@ -61,7 +59,7 @@ export function ChapaTestPayment() {
         body: JSON.stringify({ internalTxRef: ref }),
       });
 
-      const data = await res.json();
+      const data = (await res.json()) as ChapaVerifyResult;
       if (!res.ok && res.status !== 404) {
         throw new Error(data.error || "Verification failed");
       }
@@ -82,14 +80,25 @@ export function ChapaTestPayment() {
       setError(err instanceof Error ? err.message : "Verification error");
       setState("failed");
     }
-  }
+  }, []);
+
+  // Auto-verify on return
+  const hasAutoVerifiedRef = useRef(false);
+  useEffect(() => {
+    if (!returnTxRef || hasAutoVerifiedRef.current || state !== "idle") return;
+    hasAutoVerifiedRef.current = true;
+    queueMicrotask(() => {
+      setTxRef(returnTxRef);
+      void verifyPayment(returnTxRef);
+    });
+  }, [returnTxRef, state, verifyPayment]);
 
   function handleReset() {
+    hasAutoVerifiedRef.current = false;
     setState("idle");
     setError(null);
     setTxRef(null);
     setVerifyResult(null);
-    setHasVerified(false);
     window.history.replaceState({}, "", window.location.pathname);
   }
 

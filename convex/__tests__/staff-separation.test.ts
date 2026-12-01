@@ -1,13 +1,36 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import { as, makeTest, signUp } from "./harness.setup";
 
 describe("Admin & Owner Non-Player Role Separation", () => {
+  const prevOwnerEmail = process.env.OWNER_EMAIL;
+  const prevOwnerEmails = process.env.OWNER_EMAILS;
+  const prevOwnerClerk = process.env.OWNER_CLERK_ID;
+  const prevAdminClerk = process.env.ADMIN_CLERK_ID;
+
+  beforeEach(() => {
+    process.env.OWNER_EMAIL = "owner@abaychess-test.local";
+    delete process.env.OWNER_EMAILS;
+    delete process.env.OWNER_CLERK_ID;
+    delete process.env.ADMIN_CLERK_ID;
+  });
+
+  afterEach(() => {
+    if (prevOwnerEmail === undefined) delete process.env.OWNER_EMAIL;
+    else process.env.OWNER_EMAIL = prevOwnerEmail;
+    if (prevOwnerEmails === undefined) delete process.env.OWNER_EMAILS;
+    else process.env.OWNER_EMAILS = prevOwnerEmails;
+    if (prevOwnerClerk === undefined) delete process.env.OWNER_CLERK_ID;
+    else process.env.OWNER_CLERK_ID = prevOwnerClerk;
+    if (prevAdminClerk === undefined) delete process.env.ADMIN_CLERK_ID;
+    else process.env.ADMIN_CLERK_ID = prevAdminClerk;
+  });
+
   test("Owner bootstraps without a players row and cannot become a player", async () => {
     const t = makeTest();
     const ownerIdentity = {
       subject: "user_owner_dedicated",
-      email: "yaredusk0@gmail.com",
+      email: "owner@abaychess-test.local",
       name: "Platform Owner",
     };
 
@@ -31,11 +54,11 @@ describe("Admin & Owner Non-Player Role Separation", () => {
     expect(gov.systemConfig?.ownerIdentity).toBe("user_owner_dedicated");
   });
 
-  test("Owner adds Staff Admin without a player profile; Staff Admin is isolated from Owner and Player roles", async () => {
+  test("Owner adds Staff Admin without a player profile; Staff Admin is isolated and PII unmask logs view_pii", async () => {
     const t = makeTest();
     const ownerIdentity = {
       subject: "user_owner_dedicated",
-      email: "yaredusk0@gmail.com",
+      email: "owner@abaychess-test.local",
       name: "Platform Owner",
     };
     const staffIdentity = {
@@ -63,19 +86,29 @@ describe("Admin & Owner Non-Player Role Separation", () => {
       "staff-account-cannot-be-player",
     );
 
-    // Staff Admin can access admin queries, but is blocked from Owner-only governance
+    // Staff Admin can access admin queries and record view_pii audit log, but is blocked from Owner governance
     const kpis = await t.withIdentity(staffIdentity).query(api.admin.getPlatformKpis, {});
     expect(kpis).toBeDefined();
+    await t.withIdentity(staffIdentity).mutation(api.staff.logPiiAccess, {
+      unmask: true,
+      context: "Audit test reveal",
+    });
+
+    const piiAuditLogs = await t.run(async (ctx) => ctx.db.query("financialAuditLogs").collect());
+    expect(piiAuditLogs.some((l) => l.action === "view_pii" && l.adminClerkId === staffIdentity.subject)).toBe(
+      true,
+    );
+
     await expect(t.withIdentity(staffIdentity).query(api.staff.getGovernanceOverview, {})).rejects.toThrow(
       "unauthorized-owner",
     );
   });
 
-  test("Existing Player cannot access Admin or Owner portals and cannot be promoted to staff", async () => {
+  test("Existing Player cannot access Admin or Owner portals and legacy hardcoded identities have no privilege", async () => {
     const t = makeTest();
     const ownerIdentity = {
       subject: "user_owner_dedicated",
-      email: "yaredusk0@gmail.com",
+      email: "owner@abaychess-test.local",
       name: "Platform Owner",
     };
     const alice = await signUp(t, "alice");
@@ -86,6 +119,9 @@ describe("Admin & Owner Non-Player Role Separation", () => {
 
     await expect(as(t, alice).query(api.admin.getPlatformKpis, {})).rejects.toThrow("unauthorized-admin");
     await expect(as(t, alice).query(api.staff.getGovernanceOverview, {})).rejects.toThrow("unauthorized-owner");
+    await expect(as(t, alice).mutation(api.staff.logPiiAccess, { unmask: true })).rejects.toThrow(
+      "unauthorized-admin",
+    );
 
     await expect(
       t.withIdentity(ownerIdentity).mutation(api.staff.upsertStaffAccount, {
@@ -95,6 +131,18 @@ describe("Admin & Owner Non-Player Role Separation", () => {
         isActive: true,
       }),
     ).rejects.toThrow("existing-player-cannot-be-staff");
+
+    // Gate A4 regression: legacy hardcoded personal email / Clerk ID no longer confer automatic authority
+    const unconfiguredIdentity = {
+      subject: "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki",
+      email: "yaredusk0@gmail.com",
+      name: "Legacy Removed",
+    };
+    const legacySession = await t.withIdentity(unconfiguredIdentity).query(api.staff.getPortalSession, {});
+    expect(legacySession.role).toBe("unregistered");
+    await expect(
+      t.withIdentity(unconfiguredIdentity).query(api.admin.getPlatformKpis, {}),
+    ).rejects.toThrow("unauthorized-admin");
   });
 
   test("Non-player Admin approves manual deposit cleanly without a player ID", async () => {
@@ -106,7 +154,7 @@ describe("Admin & Owner Non-Player Role Separation", () => {
     };
     const ownerIdentity = {
       subject: "user_owner_dedicated",
-      email: "yaredusk0@gmail.com",
+      email: "owner@abaychess-test.local",
       name: "Platform Owner",
     };
     const bob = await signUp(t, "bob_depositor");

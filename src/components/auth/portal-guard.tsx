@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useClerk } from "@clerk/nextjs";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { ShieldAlert, LogOut, ArrowRight, Loader2 } from "lucide-react";
+import { ShieldAlert, LogOut, ArrowRight, Loader2, RefreshCw } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -31,14 +31,30 @@ export function PortalGuard({ requiredRole, children }: PortalGuardProps) {
   const ensureOwnerBootstrap = useMutation(api.staff.ensureOwnerBootstrap);
   const bootstrappedRef = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [authStalled, setAuthStalled] = useState(false);
 
   const signInUrl = requiredRole === "owner" ? "/owner/sign-in" : "/admin/sign-in";
+  const isWaitingForSession =
+    !isLoaded || !isSignedIn || !isConvexAuth || session === undefined || !session.authenticated;
 
   useEffect(() => {
     if (isLoaded && !isSignedIn) {
       router.replace(signInUrl);
     }
   }, [isLoaded, isSignedIn, router, signInUrl]);
+
+  useEffect(() => {
+    if (!isWaitingForSession) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setAuthStalled(true);
+    }, 8000);
+    return () => {
+      clearTimeout(timer);
+      queueMicrotask(() => setAuthStalled(false));
+    };
+  }, [isWaitingForSession]);
 
   const isAuthorized = Boolean(
     session?.authenticated &&
@@ -54,7 +70,58 @@ export function PortalGuard({ requiredRole, children }: PortalGuardProps) {
     }
   }, [requiredRole, isAuthorized, ensureOwnerBootstrap]);
 
-  if (!isLoaded || !isSignedIn || !isConvexAuth || session === undefined || !session.authenticated) {
+  if (isWaitingForSession) {
+    if (authStalled) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-background px-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 text-center shadow-sm">
+            <div className="mx-auto flex size-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-500">
+              <ShieldAlert className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="text-base font-semibold text-foreground">
+                Unable to verify portal session
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                Your session took too long to synchronize with the authentication server. Retry or sign in again.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2 pt-1">
+              <Button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full gap-2"
+              >
+                <RefreshCw className="size-4" /> Retry verification
+              </Button>
+              {isSignedIn ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={signingOut}
+                  onClick={async () => {
+                    setSigningOut(true);
+                    try {
+                      await signOut({ redirectUrl: signInUrl });
+                    } catch {
+                      setSigningOut(false);
+                    }
+                  }}
+                  className="w-full gap-2"
+                >
+                  <LogOut className="size-4" /> Sign out &amp; switch account
+                </Button>
+              ) : (
+                <Link href={signInUrl} className={cn(buttonVariants({ variant: "outline" }), "w-full gap-2")}>
+                  Go to Sign In <ArrowRight className="size-4" />
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background gap-3">
         <Loader2 className="size-7 animate-spin text-primary" />

@@ -30,14 +30,20 @@ export default function AdminError({
         </p>
       </div>
 
-      <div className="w-full text-left bg-muted/60 border border-border/80 rounded-2xl p-4 font-mono text-xs overflow-auto max-h-48 text-destructive space-y-1">
-        <p className="font-bold">
-          {error?.name || "Error"}: {error?.message || "Unknown error occurred"}
-        </p>
-        {error?.digest && (
-          <p className="text-muted-foreground text-[10px]">Digest: {error.digest}</p>
-        )}
-      </div>
+      {process.env.NODE_ENV === "development" ? (
+        <div className="w-full text-left bg-muted/60 border border-border/80 rounded-2xl p-4 font-mono text-xs overflow-auto max-h-48 text-destructive space-y-1">
+          <p className="font-bold">
+            {error?.name || "Error"}: {error?.message || "Unknown error occurred"}
+          </p>
+          {error?.digest && (
+            <p className="text-muted-foreground text-[10px]">Digest: {error.digest}</p>
+          )}
+        </div>
+      ) : error?.digest ? (
+        <code className="rounded-lg bg-muted/60 border border-border/80 px-3 py-1 font-mono text-xs text-muted-foreground">
+          Ref: {error.digest}
+        </code>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
         <Button onClick={reset} className="gap-2">

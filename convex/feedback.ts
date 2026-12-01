@@ -6,7 +6,9 @@ import {
   internalMutation,
   internalQuery,
   internalAction,
+  type QueryCtx,
 } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { optionalPlayer, requireAdmin, requireIdentity, requirePlayer } from "./lib/auth";
 import { buildCursorPage, buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
@@ -132,7 +134,7 @@ export type MatchContextValidationResult = {
  * If a field is provided, the referenced entity must exist.
  */
 export async function checkMatchContext(
-  ctx: { db: any },
+  ctx: QueryCtx,
   args: {
     gameId?: string;
     opponentUsername?: string;
@@ -158,13 +160,16 @@ export async function checkMatchContext(
       result.game.error = "Please enter a valid Game ID or match link";
       result.allValid = false;
     } else {
-      let foundGame: any = null;
+      let foundGame: Doc<"games"> | Doc<"challenges"> | Doc<"tournamentMatches"> | null = null;
       let gameMode: string | undefined;
 
       const normalizedGameId = ctx.db.normalizeId("games", cleanGameId);
       if (normalizedGameId) {
-        foundGame = await ctx.db.get("games", normalizedGameId);
-        if (foundGame) gameMode = foundGame.mode;
+        const game = await ctx.db.get("games", normalizedGameId);
+        if (game) {
+          foundGame = game;
+          gameMode = game.mode;
+        }
       }
 
       // Check challenges as fallback
@@ -214,7 +219,7 @@ export async function checkMatchContext(
     } else {
       const player = await ctx.db
         .query("players")
-        .withIndex("by_usernameLower", (q: any) =>
+        .withIndex("by_usernameLower", (q) =>
           q.eq("usernameLower", cleanUsername.toLowerCase())
         )
         .first();
@@ -266,7 +271,7 @@ export async function checkMatchContext(
     if (!found) {
       const ledgerEntry = await ctx.db
         .query("financialLedger")
-        .withIndex("by_referenceType_and_referenceId", (q: any) =>
+        .withIndex("by_referenceType_and_referenceId", (q) =>
           q.eq("referenceType", "match").eq("referenceId", cleanMatchId)
         )
         .first();
@@ -280,7 +285,7 @@ export async function checkMatchContext(
     if (!found) {
       const ledgerKey = await ctx.db
         .query("financialLedger")
-        .withIndex("by_idempotencyKey", (q: any) => q.eq("idempotencyKey", cleanMatchId))
+        .withIndex("by_idempotencyKey", (q) => q.eq("idempotencyKey", cleanMatchId))
         .first();
       if (ledgerKey) {
         found = true;
@@ -311,7 +316,7 @@ export async function checkMatchContext(
     if (!tourney) {
       tourney = await ctx.db
         .query("tournaments")
-        .withIndex("by_title", (q: any) => q.eq("title", cleanTourneyId))
+        .withIndex("by_title", (q) => q.eq("title", cleanTourneyId))
         .first();
     }
 
@@ -460,7 +465,7 @@ export const getMyFeedback = query({
       .query("feedback")
       .withIndex("by_userId", (q) => q.eq("userId", player._id))
       .order("desc")
-      .collect();
+      .take(100);
 
     return items.map((item) => {
       const copy = { ...item };
@@ -576,25 +581,29 @@ export const adminList = query({
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
 
+    const queryCap = args.search?.trim()
+      ? 300
+      : Math.min(Math.max(args.limit ?? 100, 1), 200);
+
     let items;
     if (args.status) {
       items = await ctx.db
         .query("feedback")
         .withIndex("by_status_and_createdAt", (q) => q.eq("status", args.status!))
         .order("desc")
-        .collect();
+        .take(queryCap);
     } else if (args.category) {
       items = await ctx.db
         .query("feedback")
         .withIndex("by_category_and_createdAt", (q) => q.eq("category", args.category!))
         .order("desc")
-        .collect();
+        .take(queryCap);
     } else {
       items = await ctx.db
         .query("feedback")
         .withIndex("by_createdAt")
         .order("desc")
-        .collect();
+        .take(queryCap);
     }
 
     if (args.category) {
@@ -729,21 +738,34 @@ export const adminGetStats = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
 
-    const all = await ctx.db.query("feedback").collect();
+    const [newRows, inReviewRows, resolvedRows, closedRows, featureRows] = await Promise.all([
+      ctx.db
+        .query("feedback")
+        .withIndex("by_status", (q) => q.eq("status", "NEW"))
+        .take(MAX_COUNT_SCAN),
+      ctx.db
+        .query("feedback")
+        .withIndex("by_status", (q) => q.eq("status", "IN_REVIEW"))
+        .take(MAX_COUNT_SCAN),
+      ctx.db
+        .query("feedback")
+        .withIndex("by_status", (q) => q.eq("status", "RESOLVED"))
+        .take(MAX_COUNT_SCAN),
+      ctx.db
+        .query("feedback")
+        .withIndex("by_status", (q) => q.eq("status", "CLOSED"))
+        .take(MAX_COUNT_SCAN),
+      ctx.db
+        .query("feedback")
+        .withIndex("by_category", (q) => q.eq("category", "feature_request"))
+        .take(MAX_COUNT_SCAN),
+    ]);
 
-    const total = all.length;
-    let newCount = 0;
-    let inReviewCount = 0;
-    let resolvedCount = 0;
-    let featureRequestsCount = 0;
-
-    for (const item of all) {
-      if (item.status === "NEW") newCount++;
-      else if (item.status === "IN_REVIEW") inReviewCount++;
-      else if (item.status === "RESOLVED") resolvedCount++;
-
-      if (item.category === "feature_request") featureRequestsCount++;
-    }
+    const newCount = newRows.length;
+    const inReviewCount = inReviewRows.length;
+    const resolvedCount = resolvedRows.length;
+    const total = newCount + inReviewCount + resolvedCount + closedRows.length;
+    const featureRequestsCount = featureRows.length;
 
     return {
       total,

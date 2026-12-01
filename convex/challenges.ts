@@ -1,15 +1,40 @@
 // convex/challenges.ts — Direct player search & challenge matchmaking
-import { Chess } from "chess.js";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { requirePlayer, optionalPlayer } from "./lib/auth";
-import { COMMISSION_RATE, DEFAULT_FEN } from "./lib/constants";
-import { parseTimeControlKey, classifyOnline, getPreset } from "./lib/timeControl";
+import {
+  CHALLENGE_TIMEOUT_MS,
+  expireChallengeIfStale,
+  getChallengeExpiresAt,
+  refundChallengeStake,
+  respondToChallengeCore,
+} from "./lib/challengeLifecycle";
+import { getPreset } from "./lib/timeControl";
 import { createNotification } from "./notifications";
 import { postLedgerEntry } from "./ledger";
-import type { Id } from "./_generated/dataModel";
 
-export const CHALLENGE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes timeout
+export { CHALLENGE_TIMEOUT_MS };
+
+export const expireStale = internalMutation({
+  args: {},
+  returns: v.object({ expiredCount: v.number() }),
+  handler: async (ctx) => {
+    const now = Date.now();
+    const cutoff = now - CHALLENGE_TIMEOUT_MS;
+    const stale = await ctx.db
+      .query("challenges")
+      .withIndex("by_status_and_createdAt", (q) =>
+        q.eq("status", "pending").lt("createdAt", cutoff),
+      )
+      .take(50);
+
+    for (const challenge of stale) {
+      await expireChallengeIfStale(ctx, challenge, now);
+    }
+
+    return { expiredCount: stale.length };
+  },
+});
 
 export const searchPlayers = query({
   args: { query: v.string() },
@@ -39,18 +64,21 @@ export const searchPlayers = query({
       .filter((p) => {
         if (p._id === player._id) return false;
         if (blockedSet.has(p._id)) return false;
-        const matchesUsername = p.usernameLower.includes(search) || p.username.toLowerCase().includes(search);
-        const matchesEmail = p.email ? p.email.toLowerCase().includes(search) : false;
-        return matchesUsername || matchesEmail;
+        const matchesUsername =
+          p.usernameLower.includes(search) || p.username.toLowerCase().includes(search);
+        const matchesDisplay = p.displayName
+          ? p.displayName.toLowerCase().includes(search)
+          : false;
+        return matchesUsername || matchesDisplay;
       })
       .slice(0, 25);
 
     return matched.map((p) => ({
       _id: p._id,
       username: p.username,
+      displayName: p.displayName,
       avatarUrl: p.avatarUrl,
       ratingHuman: p.ratingHuman,
-      email: p.email,
     }));
   },
 });
@@ -96,13 +124,14 @@ export const createChallenge = mutation({
         throw new Error("invalid-stake");
       }
 
-      let wallet = await ctx.db
+      const wallet = await ctx.db
         .query("wallets")
         .withIndex("by_userId", (q) => q.eq("userId", player._id))
         .unique();
 
       if (!wallet) throw new Error("wallet-not-found");
       if (wallet.status === "frozen") throw new Error("wallet-is-frozen");
+      if (wallet.stakingRestricted) throw new Error("wallet-restricted");
 
       const stakeSantims = stake * 100;
       const currentAvail = wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
@@ -137,6 +166,8 @@ export const createChallenge = mutation({
       });
     }
 
+    const now = Date.now();
+    const expiresAt = now + CHALLENGE_TIMEOUT_MS;
     const challengeId = await ctx.db.insert("challenges", {
       fromId: player._id,
       toId: args.toPlayerId,
@@ -144,7 +175,8 @@ export const createChallenge = mutation({
       timeControlKey: args.timeControlKey,
       preferredColor: args.preferredColor,
       status: "pending",
-      createdAt: Date.now(),
+      createdAt: now,
+      expiresAt,
     });
 
     const tc = args.timeControlKey ? getPreset(args.timeControlKey) : null;
@@ -155,7 +187,10 @@ export const createChallenge = mutation({
       type: "challenge_received",
       title: "New Match Challenge! ⚔️",
       message: `${player.username} challenged you to a ${stake > 0 ? `${stake} ETB match` : "casual game"}${tcDesc}!`,
-      link: "/play",
+      link: `/play?challengeId=${challengeId}`,
+      actionKind: "challenge",
+      challengeId,
+      expiresAt,
     });
 
     return { challengeId };
@@ -251,257 +286,9 @@ export const respond = mutation({
   },
   handler: async (ctx, args) => {
     const player = await requirePlayer(ctx);
-    if (args.accept && player.isFairPlayBanned) throw new Error("account-banned-fair-play");
     const challenge = await ctx.db.get(args.challengeId);
     if (!challenge) throw new Error("challenge-not-found");
-    if (challenge.toId !== player._id) throw new Error("unauthorized-challenge");
-    if (challenge.status !== "pending") throw new Error("challenge-not-pending");
-
-    const now = Date.now();
-    const stake = challenge.stake ?? 0;
-
-    // Reject and refund if challenge expired (>10 minutes)
-    if (now - challenge.createdAt > CHALLENGE_TIMEOUT_MS) {
-      if (stake > 0) {
-        const fromWallet = await ctx.db
-          .query("wallets")
-          .withIndex("by_userId", (q) => q.eq("userId", challenge.fromId))
-          .unique();
-        if (fromWallet) {
-          const stakeSantims = stake * 100;
-          const avail = fromWallet.availableSantims ?? Math.round(fromWallet.availableBalance * 100);
-          const locked = fromWallet.lockedSantims ?? Math.round(fromWallet.lockedBalance * 100);
-          const refundSantims = Math.min(locked, stakeSantims);
-          const newAvail = avail + refundSantims;
-          const newLocked = Math.max(0, locked - refundSantims);
-
-          await postLedgerEntry(ctx, {
-            userId: challenge.fromId,
-            walletId: fromWallet._id,
-            entryType: "match_unlock",
-            amountSantims: refundSantims,
-            balanceAfterSantims: newAvail,
-            lockedAfterSantims: newLocked,
-            referenceType: "match",
-            referenceId: `challenge_${challenge._id}`,
-            idempotencyKey: `challenge_expire_refund_${challenge._id}`,
-            description: `Challenge expired stake refund (${stake} ETB)`,
-            now,
-          });
-
-          await ctx.db.patch(fromWallet._id, {
-            availableSantims: newAvail,
-            availableBalance: newAvail / 100,
-            lockedSantims: newLocked,
-            lockedBalance: newLocked / 100,
-            updatedAt: now,
-          });
-        }
-      }
-
-      await ctx.db.patch(challenge._id, {
-        status: "expired",
-        respondedAt: now,
-      });
-
-      throw new Error("challenge-expired");
-    }
-
-    if (!args.accept) {
-      // Refund sender if stake was locked
-      if (stake > 0) {
-        const fromWallet = await ctx.db
-          .query("wallets")
-          .withIndex("by_userId", (q) => q.eq("userId", challenge.fromId))
-          .unique();
-        if (fromWallet) {
-          const stakeSantims = stake * 100;
-          const avail = fromWallet.availableSantims ?? Math.round(fromWallet.availableBalance * 100);
-          const locked = fromWallet.lockedSantims ?? Math.round(fromWallet.lockedBalance * 100);
-          const refundSantims = Math.min(locked, stakeSantims);
-          const newAvail = avail + refundSantims;
-          const newLocked = Math.max(0, locked - refundSantims);
-
-          await postLedgerEntry(ctx, {
-            userId: challenge.fromId,
-            walletId: fromWallet._id,
-            entryType: "match_unlock",
-            amountSantims: refundSantims,
-            balanceAfterSantims: newAvail,
-            lockedAfterSantims: newLocked,
-            referenceType: "match",
-            referenceId: `challenge_${challenge._id}`,
-            idempotencyKey: `challenge_decline_refund_${challenge._id}`,
-            description: `Challenge declined stake refund (${stake} ETB)`,
-            now,
-          });
-
-          await ctx.db.patch(fromWallet._id, {
-            availableSantims: newAvail,
-            availableBalance: newAvail / 100,
-            lockedSantims: newLocked,
-            lockedBalance: newLocked / 100,
-            updatedAt: now,
-          });
-        }
-      }
-
-      await ctx.db.patch(challenge._id, {
-        status: "declined",
-        respondedAt: now,
-      });
-
-      await createNotification(ctx, {
-        userId: challenge.fromId,
-        type: "challenge_declined",
-        title: "Challenge Declined",
-        message: `${player.username} declined your challenge.${stake > 0 ? ` Your stake of ${stake} ETB has been refunded to your wallet.` : ""}`,
-        link: "/play",
-      });
-
-      return { status: "declined" };
-    }
-
-    // Accepting challenge
-    if (stake > 0) {
-      let receiverWallet = await ctx.db
-        .query("wallets")
-        .withIndex("by_userId", (q) => q.eq("userId", player._id))
-        .unique();
-
-      if (!receiverWallet) throw new Error("wallet-not-found");
-      if (receiverWallet.status === "frozen") throw new Error("wallet-is-frozen");
-
-      const stakeSantims = stake * 100;
-      const currentAvail = receiverWallet.availableSantims ?? Math.round(receiverWallet.availableBalance * 100);
-      const currentLocked = receiverWallet.lockedSantims ?? Math.round(receiverWallet.lockedBalance * 100);
-
-      if (currentAvail < stakeSantims) {
-        throw new Error("insufficient-funds");
-      }
-
-      const newAvail = currentAvail - stakeSantims;
-      const newLocked = currentLocked + stakeSantims;
-
-      await postLedgerEntry(ctx, {
-        userId: player._id,
-        walletId: receiverWallet._id,
-        entryType: "match_lock",
-        amountSantims: stakeSantims,
-        balanceAfterSantims: newAvail,
-        lockedAfterSantims: newLocked,
-        referenceType: "match",
-        referenceId: `challenge_in_${challenge._id}`,
-        idempotencyKey: `challenge_accept_lock_${player._id}_${challenge._id}`,
-        description: `Challenge accepted stake lock (${stake} ETB)`,
-        now,
-      });
-
-      await ctx.db.patch(receiverWallet._id, {
-        availableSantims: newAvail,
-        availableBalance: newAvail / 100,
-        lockedSantims: newLocked,
-        lockedBalance: newLocked / 100,
-        updatedAt: now,
-      });
-    }
-
-    // Determine colours: alternate for rematches, random for direct challenges
-    let whiteId: Id<"players">;
-    let blackId: Id<"players">;
-    if (challenge.parentGameId && challenge.previousWhiteId && challenge.previousBlackId) {
-      whiteId = challenge.previousBlackId;
-      blackId = challenge.previousWhiteId;
-    } else if (challenge.preferredColor === "white") {
-      whiteId = challenge.fromId;
-      blackId = player._id;
-    } else if (challenge.preferredColor === "black") {
-      whiteId = player._id;
-      blackId = challenge.fromId;
-    } else {
-      const callerIsWhite = Math.random() < 0.5;
-      whiteId = callerIsWhite ? player._id : challenge.fromId;
-      blackId = callerIsWhite ? challenge.fromId : player._id;
-    }
-
-    const escrowFields =
-      stake > 0
-        ? {
-            stake,
-            escrowTotal: stake * 2,
-            commission: Math.round(stake * 2 * COMMISSION_RATE),
-            payout: Math.round(stake * 2 * (1 - COMMISSION_RATE)),
-            escrowSettled: false,
-          }
-        : {};
-
-    let timeControlFields = {};
-    if (challenge.timeControlKey && challenge.timeControlKey !== "unlimited") {
-      const tc = parseTimeControlKey(challenge.timeControlKey);
-      timeControlFields = {
-        timeControlKey: challenge.timeControlKey,
-        baseTimeMs: tc.baseTimeMs,
-        incrementMs: tc.incrementMs,
-        delayMs: tc.delayMs,
-        timeCategory: classifyOnline(tc),
-        clockMode: "fischer",
-        whiteTimeMs: tc.baseTimeMs,
-        blackTimeMs: tc.baseTimeMs,
-        lastTickAt: now,
-        clockVersion: 0,
-        firstMoveDeadlineAt: now + 60000,
-      };
-    }
-
-    const startPgn = new Chess().pgn();
-    const gameId = await ctx.db.insert("games", {
-      whiteId,
-      blackId,
-      mode: "online",
-      fen: DEFAULT_FEN,
-      moves: [],
-      pgn: startPgn,
-      turn: "w",
-      status: "active",
-      rated: true,
-      undoCount: 0,
-      hintsUsed: 0,
-      spectatorCount: 0,
-      createdAt: now,
-      lastMoveAt: now,
-      ...escrowFields,
-      ...timeControlFields,
-    });
-
-    // Seed presence
-    await ctx.db.insert("presence", {
-      gameId,
-      playerId: whiteId,
-      role: "w",
-      lastSeen: now,
-    });
-    await ctx.db.insert("presence", {
-      gameId,
-      playerId: blackId,
-      role: "b",
-      lastSeen: now,
-    });
-
-    await ctx.db.patch(challenge._id, {
-      status: "accepted",
-      gameId,
-      respondedAt: now,
-    });
-
-    await createNotification(ctx, {
-      userId: challenge.fromId,
-      type: "challenge_accepted",
-      title: "Challenge Accepted! ⚔️",
-      message: `${player.username} accepted your challenge! Game is starting.`,
-      link: `/game/${gameId}`,
-    });
-
-    return { gameId, status: "accepted" };
+    return await respondToChallengeCore(ctx, player, challenge, args.accept, Date.now());
   },
 });
 
@@ -517,42 +304,13 @@ export const cancel = mutation({
     const now = Date.now();
     const isExpired = now - challenge.createdAt > CHALLENGE_TIMEOUT_MS;
     const stake = challenge.stake ?? 0;
-    if (stake > 0) {
-      const wallet = await ctx.db
-        .query("wallets")
-        .withIndex("by_userId", (q) => q.eq("userId", challenge.fromId))
-        .unique();
-      if (wallet) {
-        const stakeSantims = stake * 100;
-        const avail = wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
-        const locked = wallet.lockedSantims ?? Math.round(wallet.lockedBalance * 100);
-        const refundSantims = Math.min(locked, stakeSantims);
-        const newAvail = avail + refundSantims;
-        const newLocked = Math.max(0, locked - refundSantims);
-
-        await postLedgerEntry(ctx, {
-          userId: challenge.fromId,
-          walletId: wallet._id,
-          entryType: "match_unlock",
-          amountSantims: refundSantims,
-          balanceAfterSantims: newAvail,
-          lockedAfterSantims: newLocked,
-          referenceType: "match",
-          referenceId: `challenge_${challenge._id}`,
-          idempotencyKey: `challenge_cancel_refund_${challenge._id}`,
-          description: `Challenge cancelled stake refund (${stake} ETB)`,
-          now,
-        });
-
-        await ctx.db.patch(wallet._id, {
-          availableSantims: newAvail,
-          availableBalance: newAvail / 100,
-          lockedSantims: newLocked,
-          lockedBalance: newLocked / 100,
-          updatedAt: now,
-        });
-      }
-    }
+    await refundChallengeStake(
+      ctx,
+      challenge,
+      `challenge_cancel_refund_${challenge._id}`,
+      `Challenge cancelled stake refund (${stake} ETB)`,
+      now,
+    );
 
     await ctx.db.patch(challenge._id, {
       status: isExpired ? "expired" : "cancelled",
@@ -603,23 +361,28 @@ export const requestRematch = mutation({
       .first();
     if (iBlockedThem) throw new Error("you-blocked-this-player");
 
-    // Check if there is already an active pending or accepted rematch for this game
+    const now = Date.now();
+    // Clean up any stale expired rematches and check if a live pending/active rematch exists
     const existingRematches = await ctx.db
       .query("challenges")
       .withIndex("by_parentGameId", (q) => q.eq("parentGameId", args.parentGameId))
       .collect();
 
-    const activeRematch = existingRematches.find((c) => c.status === "pending" || c.status === "accepted");
-    if (activeRematch) {
-      if (activeRematch.status === "accepted") {
-        return { challengeId: activeRematch._id, gameId: activeRematch.gameId, status: "accepted" };
+    for (const c of existingRematches) {
+      if (c.status === "pending") {
+        const expired = await expireChallengeIfStale(ctx, c, now);
+        if (expired) continue;
+        if (c.fromId === toPlayerId) {
+          throw new Error("opponent-already-offered-rematch");
+        }
+        return { challengeId: c._id, status: "pending" };
       }
-      // If the other player already sent a rematch proposal
-      if (activeRematch.fromId === toPlayerId) {
-        throw new Error("opponent-already-offered-rematch");
+      if (c.status === "accepted" && c.gameId) {
+        const acceptedGame = await ctx.db.get("games", c.gameId);
+        if (acceptedGame && (acceptedGame.status === "active" || acceptedGame.status === "waiting")) {
+          return { challengeId: c._id, gameId: c.gameId, status: "accepted" };
+        }
       }
-      // If caller already sent one
-      return { challengeId: activeRematch._id, status: "pending" };
     }
 
     const stake = args.stake ?? 0;
@@ -628,13 +391,14 @@ export const requestRematch = mutation({
         throw new Error("invalid-stake");
       }
 
-      let wallet = await ctx.db
+      const wallet = await ctx.db
         .query("wallets")
         .withIndex("by_userId", (q) => q.eq("userId", player._id))
         .unique();
 
       if (!wallet) throw new Error("wallet-not-found");
       if (wallet.status === "frozen") throw new Error("wallet-is-frozen");
+      if (wallet.stakingRestricted) throw new Error("wallet-restricted");
 
       const stakeSantims = stake * 100;
       const currentAvail = wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
@@ -655,9 +419,10 @@ export const requestRematch = mutation({
         balanceAfterSantims: newAvail,
         lockedAfterSantims: newLocked,
         referenceType: "match",
-        referenceId: `rematch_out_${player._id}_${args.parentGameId}`,
-        idempotencyKey: `rematch_lock_${player._id}_${args.parentGameId}`,
+        referenceId: `rematch_out_${player._id}_${args.parentGameId}_${now}`,
+        idempotencyKey: `rematch_lock_${player._id}_${args.parentGameId}_${now}`,
         description: `Rematch stake lock (${stake} ETB)`,
+        now,
       });
 
       await ctx.db.patch(wallet._id, {
@@ -665,10 +430,11 @@ export const requestRematch = mutation({
         availableBalance: newAvail / 100,
         lockedSantims: newLocked,
         lockedBalance: newLocked / 100,
-        updatedAt: Date.now(),
+        updatedAt: now,
       });
     }
 
+    const expiresAt = now + CHALLENGE_TIMEOUT_MS;
     const challengeId = await ctx.db.insert("challenges", {
       fromId: player._id,
       toId: toPlayerId,
@@ -678,7 +444,8 @@ export const requestRematch = mutation({
       stake: stake > 0 ? stake : undefined,
       timeControlKey: args.timeControlKey,
       status: "pending",
-      createdAt: Date.now(),
+      createdAt: now,
+      expiresAt,
     });
 
     const tc = args.timeControlKey ? getPreset(args.timeControlKey) : null;
@@ -686,10 +453,14 @@ export const requestRematch = mutation({
 
     await createNotification(ctx, {
       userId: toPlayerId,
-      type: "challenge_received",
+      type: "rematch_received",
       title: "Rematch Challenge! ⚔️",
       message: `${player.username} offered a rematch${stake > 0 ? ` (${stake} ETB)` : ""}${tcDesc}!`,
-      link: `/game/${args.parentGameId}`,
+      link: `/game/${args.parentGameId}?rematch=${challengeId}`,
+      actionKind: "rematch",
+      challengeId,
+      parentGameId: args.parentGameId,
+      expiresAt,
     });
 
     return { challengeId, status: "pending" };
@@ -706,20 +477,23 @@ export const getRematchForGame = query({
       .query("challenges")
       .withIndex("by_parentGameId", (q) => q.eq("parentGameId", args.gameId))
       .order("desc")
-      .collect();
+      .take(10);
 
-    // Find the latest non-expired challenge for this game
     const active = challenges.find(
       (c) =>
         c.status === "pending" ||
         c.status === "accepted" ||
-        (c.status === "declined" && c.respondedAt && Date.now() - c.respondedAt < 30000) ||
-        (c.status === "cancelled" && c.respondedAt && Date.now() - c.respondedAt < 30000)
+        c.status === "declined" ||
+        c.status === "cancelled" ||
+        c.status === "expired",
     );
     if (!active) return null;
 
-    const fromPlayer = await ctx.db.get(active.fromId);
-    const toPlayer = await ctx.db.get(active.toId);
+    const [fromPlayer, toPlayer, rematchGame] = await Promise.all([
+      ctx.db.get(active.fromId),
+      ctx.db.get(active.toId),
+      active.gameId ? ctx.db.get("games", active.gameId) : Promise.resolve(null),
+    ]);
 
     // Calculate what color the current viewer would play in this rematch
     let viewerColor: "w" | "b" | null = null;
@@ -743,9 +517,11 @@ export const getRematchForGame = query({
       timeControlKey: active.timeControlKey,
       status: active.status,
       gameId: active.gameId,
+      gameStatus: rematchGame?.status ?? null,
       isSender: active.fromId === player._id,
       viewerColor,
       createdAt: active.createdAt,
+      expiresAt: getChallengeExpiresAt(active),
       respondedAt: active.respondedAt,
     };
   },

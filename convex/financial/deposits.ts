@@ -1,7 +1,13 @@
 // convex/financial/deposits.ts — Financial deposits management
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "../_generated/server";
-import { optionalPlayer, requirePlayer, requireOwner, requireAdminPermission } from "../lib/auth";
+import {
+  optionalPlayer,
+  requirePlayer,
+  requireOwner,
+  requireAdminPermission,
+  assertValidServerSecret,
+} from "../lib/auth";
 import { vFeeMode, vFinancialDepositStatus } from "../lib/validators";
 import { postLedgerEntry } from "../ledger";
 import { createNotification } from "../notifications";
@@ -17,7 +23,7 @@ import {
 /**
  * Create a pending deposit record. Called by the deposit initialization API route.
  */
-export const createPendingDeposit = mutation({
+export const createPendingDeposit = internalMutation({
   args: {
     clerkId: v.optional(v.string()),
     internalTxRef: v.string(),
@@ -148,6 +154,14 @@ export const creditVerifiedDeposit = mutation({
     webhookSecret: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertValidServerSecret(args.webhookSecret, [
+      "CHAPA_WEBHOOK_SECRET",
+      "EVE_SERVER_SECRET",
+    ]);
+    if (!Number.isFinite(args.verifiedAmountSantims) || args.verifiedAmountSantims <= 0) {
+      throw new Error("deposit-amount-mismatch");
+    }
+
     const now = Date.now();
 
     const deposit = await ctx.db
@@ -287,25 +301,19 @@ export const myDeposits = query({
 });
 
 /**
- * Fetch a single deposit by internalTxRef (for return page display).
+ * Fetch a single deposit by internalTxRef for the authenticated owner.
  */
 export const getByRef = query({
-  args: { internalTxRef: v.string(), clerkId: v.optional(v.string()) },
+  args: { internalTxRef: v.string() },
   handler: async (ctx, args) => {
-    let player = await optionalPlayer(ctx);
-    if (!player && args.clerkId) {
-      player = await ctx.db
-        .query("players")
-        .withIndex("by_clerkId", (q) => q.eq("clerkId", args.clerkId!))
-        .first();
-    }
+    const player = await requirePlayer(ctx);
     const deposit = await ctx.db
       .query("financialDeposits")
       .withIndex("by_internalTxRef", (q) => q.eq("internalTxRef", args.internalTxRef))
       .unique();
 
     if (!deposit) return null;
-    if (player && deposit.userId !== player._id) return null;
+    if (deposit.userId !== player._id) return null;
     return deposit;
   },
 });
@@ -369,10 +377,7 @@ export const creditVerifiedDepositTier2 = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    const isWebhook = identity === null && process.env.NODE_ENV !== "production";
-    if (!isWebhook) {
-      await requireAdminPermission(ctx, "approve_tier2_deposits");
-    }
+    await requireAdminPermission(ctx, "approve_tier2_deposits");
 
     const deposit = await ctx.db
       .query("depositRequests")

@@ -66,7 +66,7 @@ describe("Authoritative Legal Documents & Policies Management Subsystem", () => 
 
     const list = await as(t, charlie).query(api.policies.listPublishedPolicies, {});
     expect(list.length).toBe(4);
-    const slugs = list.map((p: any) => p.slug);
+    const slugs = list.map((p: { slug: string }) => p.slug);
     expect(slugs).toEqual(["terms", "privacy", "payments", "licenses"]);
   });
 });

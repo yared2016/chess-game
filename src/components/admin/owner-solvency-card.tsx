@@ -20,13 +20,33 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
-export function OwnerSolvencyCard() {
-  const solvency = useQuery((api as any)["financial/solvency"].getSolvencyMetrics, {});
-  const trialBalance = useQuery((api as any)["financial/ledger"].getTrialBalance, {});
+const ACCOUNT_META: Record<string, { title: string; normal: "debit" | "credit" }> = {
+  "1010": { title: "Operating Cash (Bank / CBE)", normal: "debit" },
+  "1020": { title: "Mobile Money Clearing (Telebirr)", normal: "debit" },
+  "1030": { title: "Payment Provider Clearing (Verify.et Float)", normal: "debit" },
+  "1040": { title: "Settlement Escrow Receivable", normal: "debit" },
+  "1050": { title: "Player Overdrafts Receivable", normal: "debit" },
+  "2010": { title: "Player Deposit Liabilities", normal: "credit" },
+  "2020": { title: "Active Match Escrow", normal: "credit" },
+  "2030": { title: "Withdrawal Settlement Clearing", normal: "credit" },
+  "2040": { title: "Provider Fee Clearing", normal: "credit" },
+  "2090": { title: "Stale / Unclaimed Balances", normal: "credit" },
+  "3010": { title: "Retained Earnings", normal: "credit" },
+  "3020": { title: "Owner Capital & Contributed Surplus", normal: "credit" },
+  "3999": { title: "System Clearing / Suspense", normal: "credit" },
+  "4010": { title: "Platform Gaming Commission", normal: "credit" },
+  "5010": { title: "Provider Settlement Expense", normal: "debit" },
+  "5020": { title: "Promotion & Bonus Expense", normal: "debit" },
+  "5030": { title: "Dispute & Chargeback Loss Expense", normal: "debit" },
+};
 
-  const requestPayout = useMutation((api as any)["financial/ownerPayouts"].requestOwnerPayoutCanonical);
-  const executePayout = useMutation((api as any)["financial/ownerPayouts"].executeOwnerPayoutCanonical);
-  const cancelPayout = useMutation((api as any)["financial/ownerPayouts"].cancelOwnerPayoutCanonical);
+export function OwnerSolvencyCard() {
+  const solvency = useQuery(api.financial.solvency.getSolvencyMetrics, {});
+  const trialBalance = useQuery(api.financial.ledger.getTrialBalance, {});
+
+  const requestPayout = useMutation(api.financial.ownerPayouts.requestOwnerPayoutCanonical);
+  const executePayout = useMutation(api.financial.ownerPayouts.executeOwnerPayoutCanonical);
+  const cancelPayout = useMutation(api.financial.ownerPayouts.cancelOwnerPayoutCanonical);
 
   // Owner Payout Form state
   const [payoutAmountEtb, setPayoutAmountEtb] = useState("");
@@ -77,8 +97,8 @@ export function OwnerSolvencyCard() {
       });
       setActivePayoutId(res.payoutId);
       toast.success(`Reserved payout of ${amountEtbNum.toFixed(2)} ETB (ID: ${res.payoutId})`);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to reserve owner payout");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to reserve owner payout");
     } finally {
       setIsSubmitting(false);
     }
@@ -98,16 +118,16 @@ export function OwnerSolvencyCard() {
     try {
       await executePayout({
         payoutId: activePayoutId,
-        bankVoucherReference: bankVoucherRef.trim(),
-        channel: paymentChannel,
+        bankStatementReference: bankVoucherRef.trim(),
+        paymentChannel,
       });
       toast.success("Owner payout successfully executed and cleared against ledger");
       setActivePayoutId(null);
       setPayoutAmountEtb("");
       setDestinationAccount("");
       setBankVoucherRef("");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to execute payout");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to execute payout");
     } finally {
       setIsSubmitting(false);
     }
@@ -123,25 +143,27 @@ export function OwnerSolvencyCard() {
       });
       toast.info("Payout reservation cancelled and funds released");
       setActivePayoutId(null);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to cancel payout");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to cancel payout");
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const isPayoutLocked = solvency?.payoutBlockedReason === "ACTIVE_SUSPENSE_DISCREPANCY";
+
   const statusBadge =
-    solvency?.status === "compliant" ? (
+    !isPayoutLocked && solvency?.status === "compliant" ? (
       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
         <CheckCircle2 className="size-3.5" />
         SOLVENCY COMPLIANT ({solvency.solvencyRatioPercent})
       </span>
-    ) : solvency?.status === "warning" ? (
+    ) : !isPayoutLocked && solvency?.status === "warning" ? (
       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
         <AlertTriangle className="size-3.5" />
         SOLVENCY WARNING ({solvency?.solvencyRatioPercent})
       </span>
-    ) : solvency?.status === "payout_locked" ? (
+    ) : solvency?.payoutBlockedReason === "ACTIVE_SUSPENSE_DISCREPANCY" || (solvency?.suspenseDiscrepancySantims ?? 0) !== 0 ? (
       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
         <Lock className="size-3.5" />
         PAYOUT LOCKED (SUSPENSE DISCREPANCY)
@@ -270,8 +292,8 @@ export function OwnerSolvencyCard() {
           <div className="p-3.5 bg-muted/40 border-b border-border/70 font-semibold text-foreground flex items-center justify-between flex-wrap gap-2">
             <span>Chart of Accounts — General Ledger Trial Balance</span>
             <span className="text-[11px] font-mono text-muted-foreground">
-              Total Debits: {(trialBalance.totalDebitsSantims / 100).toFixed(2)} ETB | Total Credits:{" "}
-              {(trialBalance.totalCreditsSantims / 100).toFixed(2)} ETB | Balanced:{" "}
+              Total Debits: {(Number(trialBalance.totalGlobalDebitsSantims) / 100).toFixed(2)} ETB | Total Credits:{" "}
+              {(Number(trialBalance.totalGlobalCreditsSantims) / 100).toFixed(2)} ETB | Balanced:{" "}
               {trialBalance.isBalanced ? "✓ YES" : "✗ OUT OF BALANCE"}
             </span>
           </div>
@@ -287,21 +309,33 @@ export function OwnerSolvencyCard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
-                {trialBalance.accounts.map((acc: any) => (
-                  <tr key={acc.accountNumber} className="hover:bg-muted/30 transition-colors">
-                    <td className="p-2.5 text-primary font-bold">{acc.accountNumber}</td>
-                    <td className="p-2.5 text-foreground">{acc.title}</td>
-                    <td className="p-2.5 text-right text-muted-foreground">
-                      {(acc.debitsSantims / 100).toFixed(2)}
-                    </td>
-                    <td className="p-2.5 text-right text-muted-foreground">
-                      {(acc.creditsSantims / 100).toFixed(2)}
-                    </td>
-                    <td className="p-2.5 text-right font-bold text-foreground">
-                      {(acc.netBalanceSantims / 100).toFixed(2)}
-                    </td>
-                  </tr>
-                ))}
+                {Object.entries(trialBalance.accounts).map(([accountNumber, acc]) => {
+                  const meta = ACCOUNT_META[accountNumber] ?? {
+                    title: `GL Account ${accountNumber}`,
+                    normal: "debit" as const,
+                  };
+                  const debitsSantims = Number(acc.debits);
+                  const creditsSantims = Number(acc.credits);
+                  const netBalanceSantims =
+                    meta.normal === "debit"
+                      ? debitsSantims - creditsSantims
+                      : creditsSantims - debitsSantims;
+                  return (
+                    <tr key={accountNumber} className="hover:bg-muted/30 transition-colors">
+                      <td className="p-2.5 text-primary font-bold">{accountNumber}</td>
+                      <td className="p-2.5 text-foreground">{meta.title}</td>
+                      <td className="p-2.5 text-right text-muted-foreground">
+                        {(debitsSantims / 100).toFixed(2)}
+                      </td>
+                      <td className="p-2.5 text-right text-muted-foreground">
+                        {(creditsSantims / 100).toFixed(2)}
+                      </td>
+                      <td className="p-2.5 text-right font-bold text-foreground">
+                        {(netBalanceSantims / 100).toFixed(2)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -367,7 +401,8 @@ export function OwnerSolvencyCard() {
                   amountEtbNum <= 0 ||
                   Boolean(isDistributableExceeded) ||
                   Boolean(isPostSolvencyViolated) ||
-                  solvency?.status === "payout_locked"
+                  solvency?.payoutBlockedReason === "ACTIVE_SUSPENSE_DISCREPANCY" ||
+                  (solvency?.suspenseDiscrepancySantims ?? 0) !== 0
                 }
                 className="w-full h-10 rounded-xl text-xs font-bold gap-1.5"
               >
@@ -388,7 +423,7 @@ export function OwnerSolvencyCard() {
                 </label>
                 <select
                   value={paymentChannel}
-                  onChange={(e) => setPaymentChannel(e.target.value as any)}
+                  onChange={(e) => setPaymentChannel(e.target.value as "cbe_a2a" | "telebirr")}
                   className="w-full h-10 px-3 rounded-xl border border-border/80 bg-background text-foreground text-xs focus:ring-2 focus:ring-primary/40 focus:outline-none"
                 >
                   <option value="cbe_a2a">Commercial Bank of Ethiopia (CBE)</option>

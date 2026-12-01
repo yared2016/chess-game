@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import {
   Users,
   Activity,
@@ -22,19 +23,35 @@ export type AdminTabId = "overview" | "finance" | "players" | "fairplay" | "feed
 export interface AdminOverviewSectionProps {
   onNavigate: (tab: AdminTabId) => void;
   unmaskedPii: boolean;
-  onTogglePii: () => void;
+  onTogglePii: () => Promise<void> | void;
+  kpis?: FunctionReturnType<typeof api.admin.getPlatformKpis> | null;
+  pendingDeposits?: FunctionReturnType<typeof api.deposits.listAdminDeposits> | null;
 }
 
 export function AdminOverviewSection({
   onNavigate,
   unmaskedPii,
   onTogglePii,
+  kpis: kpisProp,
+  pendingDeposits: pendingDepositsProp,
 }: AdminOverviewSectionProps) {
-  const kpis = useQuery(api.admin.getPlatformKpis, {});
+  const kpisQuery = useQuery(
+    api.admin.getPlatformKpis,
+    kpisProp !== undefined ? "skip" : {},
+  );
   const health = useQuery(api.admin.getSystemHealth, {});
   const activity = useQuery(api.admin.getRecentActivity, { limit: 10 });
   const live = useQuery(api.admin.getLiveMatchesAndTournaments, {});
-  const pendingDeposits = useQuery(api.deposits.listAdminDeposits, { status: "pending", limit: 50 });
+  const pendingDepositsQuery = useQuery(
+    api.deposits.listAdminDeposits,
+    pendingDepositsProp !== undefined ? "skip" : { status: "pending", limit: 50 },
+  );
+
+  const kpis = kpisProp !== undefined ? (kpisProp ?? undefined) : kpisQuery;
+  const pendingDeposits =
+    pendingDepositsProp !== undefined
+      ? (pendingDepositsProp ?? undefined)
+      : pendingDepositsQuery;
 
   const pendingDepCount = pendingDeposits?.length ?? 0;
   const pendingWdrCount = kpis?.pendingActions.pendingWithdrawals ?? 0;

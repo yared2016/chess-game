@@ -207,3 +207,33 @@ export const vFeedbackAttachment = v.object({
   uploadedAt: v.number(),
 });
 
+export const vNotificationType = v.union(
+  v.literal("deposit_submitted"),
+  v.literal("deposit_approved"),
+  v.literal("deposit_rejected"),
+  v.literal("withdrawal_submitted"),
+  v.literal("withdrawal_completed"),
+  v.literal("withdrawal_rejected"),
+  v.literal("challenge_received"),
+  v.literal("challenge_declined"),
+  v.literal("challenge_accepted"),
+  v.literal("challenge_expired"),
+  v.literal("rematch_received"),
+  v.literal("rematch_accepted"),
+  v.literal("rematch_declined"),
+  v.literal("friend_request"),
+  v.literal("friend_accepted"),
+  v.literal("chapa_payment_verified"),
+  v.literal("chapa_payment_failed"),
+  v.literal("system"),
+);
+
+export const vNotificationActionKind = v.union(
+  v.literal("challenge"),
+  v.literal("rematch"),
+  v.literal("game"),
+  v.literal("friend_request"),
+  v.literal("wallet"),
+  v.literal("system"),
+);
+

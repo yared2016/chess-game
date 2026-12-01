@@ -15,6 +15,8 @@ interface EarningsChartProps {
   data: ChartDataPoint[];
 }
 
+const SAMPLE_EPOCH_MS = 1_767_225_600_000;
+
 export function EarningsChart({ data }: EarningsChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<"activity" | "net">("activity");
@@ -24,12 +26,12 @@ export function EarningsChart({ data }: EarningsChartProps) {
     data && data.length > 0
       ? data
       : [
-          { dateLabel: "Mon", timestamp: Date.now() - 5 * 86400000, netResult: 120, winnings: 200, entries: 80 },
-          { dateLabel: "Tue", timestamp: Date.now() - 4 * 86400000, netResult: -50, winnings: 50, entries: 100 },
-          { dateLabel: "Wed", timestamp: Date.now() - 3 * 86400000, netResult: 300, winnings: 400, entries: 100 },
-          { dateLabel: "Thu", timestamp: Date.now() - 2 * 86400000, netResult: 180, winnings: 280, entries: 100 },
-          { dateLabel: "Fri", timestamp: Date.now() - 1 * 86400000, netResult: -100, winnings: 0, entries: 100 },
-          { dateLabel: "Today", timestamp: Date.now(), netResult: 350, winnings: 850, entries: 500 },
+          { dateLabel: "Mon", timestamp: SAMPLE_EPOCH_MS - 5 * 86400000, netResult: 120, winnings: 200, entries: 80 },
+          { dateLabel: "Tue", timestamp: SAMPLE_EPOCH_MS - 4 * 86400000, netResult: -50, winnings: 50, entries: 100 },
+          { dateLabel: "Wed", timestamp: SAMPLE_EPOCH_MS - 3 * 86400000, netResult: 300, winnings: 400, entries: 100 },
+          { dateLabel: "Thu", timestamp: SAMPLE_EPOCH_MS - 2 * 86400000, netResult: 180, winnings: 280, entries: 100 },
+          { dateLabel: "Fri", timestamp: SAMPLE_EPOCH_MS - 1 * 86400000, netResult: -100, winnings: 0, entries: 100 },
+          { dateLabel: "Today", timestamp: SAMPLE_EPOCH_MS, netResult: 350, winnings: 850, entries: 500 },
         ];
 
   const isDemo = !data || data.length === 0;

@@ -29,11 +29,11 @@ describe("challenges with time control", () => {
       accept: true,
     });
 
-    expect(res.status).toBe("accepted");
+    if (res.status !== "accepted") throw new Error("Expected accepted challenge");
     expect(res.gameId).toBeDefined();
 
     // Verify game was created with authoritative clock fields matching 5+0 Blitz
-    const game = await t.run(async (ctx) => ctx.db.get(res.gameId!));
+    const game = await t.run(async (ctx) => ctx.db.get("games", res.gameId));
     expect(game).not.toBeNull();
     expect(game?.status).toBe("active");
     expect(game?.timeControlKey).toBe("blitz_5_0");
@@ -61,7 +61,8 @@ describe("challenges with time control", () => {
       accept: true,
     });
 
-    const game = await t.run(async (ctx) => ctx.db.get(res.gameId!));
+    if (res.status !== "accepted") throw new Error("Expected accepted challenge");
+    const game = await t.run(async (ctx) => ctx.db.get("games", res.gameId));
     expect(game?.timeControlKey).toBe("blitz_3_2");
     expect(game?.baseTimeMs).toBe(180000); // 3 minutes = 180,000 ms
     expect(game?.incrementMs).toBe(2000); // 2 seconds increment = 2,000 ms
@@ -140,10 +141,11 @@ describe("challenges with time control", () => {
       challengeId: initChallengeId,
       accept: true,
     });
-    const game1Id = initRes.gameId!;
+    if (initRes.status !== "accepted") throw new Error("Expected accepted challenge");
+    const game1Id = initRes.gameId;
 
     // Initial game is active
-    let game1 = await t.run(async (ctx) => ctx.db.get(game1Id));
+    let game1 = await t.run(async (ctx) => ctx.db.get("games", game1Id));
     expect(game1?.status).toBe("active");
 
     // Trying to rematch an active game fails
@@ -192,12 +194,12 @@ describe("challenges with time control", () => {
       challengeId: rematchChallengeId,
       accept: true,
     });
-    expect(acceptRes.status).toBe("accepted");
-    const game2Id = acceptRes.gameId!;
+    if (acceptRes.status !== "accepted") throw new Error("Expected accepted challenge");
+    const game2Id = acceptRes.gameId;
     expect(game2Id).not.toBe(game1Id);
 
     // Verify game 2 alternates colors strictly!
-    const game2 = await t.run(async (ctx) => ctx.db.get(game2Id));
+    const game2 = await t.run(async (ctx) => ctx.db.get("games", game2Id));
     expect(game2?.status).toBe("active");
     expect(game2?.whiteId).toBe(game1BlackId);
     expect(game2?.blackId).toBe(game1WhiteId);
@@ -221,7 +223,8 @@ describe("challenges with time control", () => {
     });
 
     expect(res.status).toBe("accepted");
-    const game = await t.run(async (ctx) => ctx.db.get(res.gameId!));
+    if (res.status !== "accepted") throw new Error("Expected accepted challenge");
+    const game = await t.run(async (ctx) => ctx.db.get("games", res.gameId));
     expect(game?.whiteId).toBe(alice.id);
     expect(game?.blackId).toBe(bob.id);
   });

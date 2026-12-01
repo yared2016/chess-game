@@ -1,7 +1,15 @@
 // convex/financial/withdrawals.ts — Financial withdrawals and reservation lifecycle
 import { v } from "convex/values";
-import { mutation, query } from "../_generated/server";
-import { requireAdmin, requirePlayer, optionalPlayer, requireCompletedPlayer, requireAdminPermission, requireOwner } from "../lib/auth";
+import { internalMutation, mutation, query } from "../_generated/server";
+import {
+  requireAdmin,
+  requirePlayer,
+  optionalPlayer,
+  requireCompletedPlayer,
+  requireAdminPermission,
+  requireOwner,
+  assertValidServerSecret,
+} from "../lib/auth";
 import { vFinancialWithdrawalStatus } from "../lib/validators";
 import { postLedgerEntry } from "../ledger";
 import { createNotification } from "../notifications";
@@ -21,7 +29,6 @@ import {
  */
 export const reserveWithdrawal = mutation({
   args: {
-    clerkId: v.optional(v.string()),
     internalTransferRef: v.string(),
     requestedAmountSantims: v.number(),
     providerFeeSantims: v.number(),
@@ -37,19 +44,37 @@ export const reserveWithdrawal = mutation({
     isAccountClosure: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    if (args.clerkId) {
-      await withRateLimit(ctx, args.clerkId, "withdrawal", { limit: 3, windowMs: 60000 });
+    const player = await requirePlayer(ctx);
+    await withRateLimit(ctx, player.clerkId, "withdrawal", {
+      limit: 3,
+      windowMs: 60000,
+    });
+
+    if (
+      !Number.isInteger(args.requestedAmountSantims) ||
+      args.requestedAmountSantims <= 0 ||
+      !Number.isInteger(args.providerFeeSantims) ||
+      args.providerFeeSantims < 0 ||
+      !Number.isInteger(args.totalReservedSantims) ||
+      args.totalReservedSantims <= 0
+    ) {
+      throw new Error("invalid-withdrawal-amount");
     }
-    
-    let player = await optionalPlayer(ctx);
-    if (!player && args.clerkId) {
-      player = await ctx.db
-        .query("players")
-        .withIndex("by_clerkId", (q) => q.eq("clerkId", args.clerkId!))
-        .first();
+
+    const expectedTotalSantims =
+      args.requestedAmountSantims + args.providerFeeSantims;
+    if (args.totalReservedSantims !== expectedTotalSantims) {
+      throw new Error("invalid-reserved-total");
     }
-    if (!player) {
-      player = await requirePlayer(ctx);
+
+    const existingTransfer = await ctx.db
+      .query("financialWithdrawals")
+      .withIndex("by_internalTransferRef", (q) =>
+        q.eq("internalTransferRef", args.internalTransferRef),
+      )
+      .unique();
+    if (existingTransfer) {
+      throw new Error("duplicate-transfer-reference");
     }
 
     const now = Date.now();
@@ -61,16 +86,17 @@ export const reserveWithdrawal = mutation({
 
     if (!wallet) throw new Error("wallet-not-found");
     if (wallet.status === "frozen") throw new Error("wallet-is-frozen");
+    if (wallet.withdrawalsRestricted) throw new Error("withdrawals-restricted");
 
     const currentAvailableSantims =
       wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
     const currentLockedSantims =
       wallet.lockedSantims ?? Math.round(wallet.lockedBalance * 100);
 
-    if (currentAvailableSantims < args.totalReservedSantims) {
+    if (currentAvailableSantims < expectedTotalSantims) {
       throw new Error(
         `Insufficient funds. Available: ${currentAvailableSantims / 100} ETB, Required (with fee): ${
-          args.totalReservedSantims / 100
+          expectedTotalSantims / 100
         } ETB`
       );
     }
@@ -85,37 +111,36 @@ export const reserveWithdrawal = mutation({
 
     // Policy A: 100.00 ETB (10,000 santims) minimum ordinary withdrawal.
     // Controlled account-closure exception: if legitimate available balance < 100 ETB and args.isAccountClosure is true.
-    if (args.requestedAmountSantims < 10000) {
-      if (args.isAccountClosure) {
-        if (currentAvailableSantims >= 10000) {
-          throw new Error(
-            `ERR_ACCOUNT_CLOSURE_RESTRICTION: Account closure exception applies only when total balance is below 100.00 ETB.`
-          );
-        }
-      } else {
+    if (args.isAccountClosure) {
+      if (currentLockedSantims > 0) {
+        throw new Error("ERR_ACCOUNT_CLOSURE_LOCKED_FUNDS");
+      }
+      if (
+        currentAvailableSantims <= 0 ||
+        expectedTotalSantims !== currentAvailableSantims
+      ) {
+        throw new Error("ERR_ACCOUNT_CLOSURE_FULL_BALANCE");
+      }
+      if (args.requestedAmountSantims < 10000 && currentAvailableSantims >= 10000) {
         throw new Error(
-          `ERR_MINIMUM_WITHDRAWAL: Minimum ordinary withdrawal is 100.00 ETB (10,000 santims). For balances below 100.00 ETB, select account closure withdrawal.`
+          `ERR_ACCOUNT_CLOSURE_RESTRICTION: Account closure exception applies only when total balance is below 100.00 ETB.`
         );
       }
-    }
-
-    if (currentAvailableSantims < args.totalReservedSantims) {
+    } else if (args.requestedAmountSantims < 10000) {
       throw new Error(
-        `Insufficient funds. Available: ${currentAvailableSantims / 100} ETB, Required (with fee): ${
-          args.totalReservedSantims / 100
-        } ETB`
+        `ERR_MINIMUM_WITHDRAWAL: Minimum ordinary withdrawal is 100.00 ETB (10,000 santims). For balances below 100.00 ETB, select account closure withdrawal.`
       );
     }
 
-    const newAvailableSantims = currentAvailableSantims - args.totalReservedSantims;
-    const newLockedSantims = currentLockedSantims + args.totalReservedSantims;
+    const newAvailableSantims = currentAvailableSantims - expectedTotalSantims;
+    const newLockedSantims = currentLockedSantims + expectedTotalSantims;
 
     // 1. Post WITHDRAWAL_RESERVE ledger entry
     await postLedgerEntry(ctx, {
       userId: player._id,
       walletId: wallet._id,
       entryType: "withdrawal_reserve",
-      amountSantims: args.totalReservedSantims,
+      amountSantims: expectedTotalSantims,
       balanceAfterSantims: newAvailableSantims,
       lockedAfterSantims: newLockedSantims,
       referenceType: "withdrawal",
@@ -131,6 +156,9 @@ export const reserveWithdrawal = mutation({
       availableBalance: newAvailableSantims / 100,
       lockedSantims: newLockedSantims,
       lockedBalance: newLockedSantims / 100,
+      ...(args.isAccountClosure
+        ? { stakingRestricted: true, depositsRestricted: true }
+        : {}),
       updatedAt: now,
     });
 
@@ -171,7 +199,7 @@ export const reserveWithdrawal = mutation({
 /**
  * Mark a withdrawal as processing once Chapa transfer API successfully queues the payout.
  */
-export const markWithdrawalProcessing = mutation({
+export const markWithdrawalProcessing = internalMutation({
   args: {
     internalTransferRef: v.string(),
     providerTransferId: v.optional(v.string()),
@@ -210,6 +238,10 @@ export const completeWithdrawal = mutation({
     webhookSecret: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertValidServerSecret(args.webhookSecret, [
+      "CHAPA_WEBHOOK_SECRET",
+      "EVE_SERVER_SECRET",
+    ]);
     const now = Date.now();
 
     const withdrawal = await ctx.db
@@ -306,6 +338,10 @@ export const failWithdrawalAndReleaseReservation = mutation({
     webhookSecret: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertValidServerSecret(args.webhookSecret, [
+      "CHAPA_WEBHOOK_SECRET",
+      "EVE_SERVER_SECRET",
+    ]);
     const now = Date.now();
 
     const withdrawal = await ctx.db
@@ -392,7 +428,7 @@ export const failWithdrawalAndReleaseReservation = mutation({
 /**
  * Universal outcome settler delegating to completeWithdrawal or failWithdrawalAndReleaseReservation.
  */
-export const settleWithdrawalOutcome = mutation({
+export const settleWithdrawalOutcome = internalMutation({
   args: {
     internalTransferRef: v.string(),
     outcome: v.union(v.literal("completed"), v.literal("failed")),
@@ -523,7 +559,7 @@ export const settleWithdrawalOutcome = mutation({
  * Reconcile stuck withdrawals in "reserved" status.
  * Reverses reserved funds back into user available balance and updates status to "reversed".
  */
-export const reconcileStuckWithdrawals = mutation({
+export const reconcileStuckWithdrawals = internalMutation({
   args: {
     clerkId: v.optional(v.string()),
     internalTransferRef: v.optional(v.string()),
@@ -634,6 +670,10 @@ export const requestCanonicalWithdrawal = mutation({
   handler: async (ctx, args) => {
     const player = await requireCompletedPlayer(ctx);
     await assertChannelActive(ctx, args.paymentChannel, "outflow");
+
+    if (args.requestedAmountSantims <= BigInt(0)) {
+      throw new Error("ERR_INVALID_AMOUNT");
+    }
 
     // Policy B: First-Time Withdrawal Eligibility Check
     const eligibility = await checkWithdrawalEligibility(ctx, player._id);

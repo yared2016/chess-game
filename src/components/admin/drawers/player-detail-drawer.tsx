@@ -85,23 +85,29 @@ export function PlayerDetailDrawer({
     api.fairPlay.takeFairPlayAction
   );
 
-  // Synchronize restriction state when wallet data arrives
-  useEffect(() => {
-    if (playerDetails?.wallet) {
-      setDepositsRestricted(Boolean(playerDetails.wallet.depositsRestricted));
-      setStakingRestricted(Boolean(playerDetails.wallet.stakingRestricted));
-      setWithdrawalsRestricted(Boolean(playerDetails.wallet.withdrawalsRestricted));
-      setFreezeEntireWallet(playerDetails.wallet.status === "frozen");
-    }
-  }, [playerDetails?.wallet]);
+  // Synchronize restriction state when wallet data arrives (render-time state sync)
+  const walletSyncKey = playerDetails?.wallet
+    ? `${playerId ?? ""}:${playerDetails.wallet.status}:${Boolean(playerDetails.wallet.depositsRestricted)}:${Boolean(playerDetails.wallet.stakingRestricted)}:${Boolean(playerDetails.wallet.withdrawalsRestricted)}`
+    : "";
+  const [syncedWalletKey, setSyncedWalletKey] = useState("");
+  if (playerDetails?.wallet && syncedWalletKey !== walletSyncKey) {
+    setSyncedWalletKey(walletSyncKey);
+    setDepositsRestricted(Boolean(playerDetails.wallet.depositsRestricted));
+    setStakingRestricted(Boolean(playerDetails.wallet.stakingRestricted));
+    setWithdrawalsRestricted(Boolean(playerDetails.wallet.withdrawalsRestricted));
+    setFreezeEntireWallet(playerDetails.wallet.status === "frozen");
+  }
 
-  // Reset tab on drawer open
-  useEffect(() => {
+  // Reset tab on drawer open (render-time state sync)
+  const drawerOpenKey = isOpen ? `${playerId ?? ""}:${initialTab}` : "";
+  const [syncedDrawerKey, setSyncedDrawerKey] = useState(drawerOpenKey);
+  if (syncedDrawerKey !== drawerOpenKey) {
+    setSyncedDrawerKey(drawerOpenKey);
     if (isOpen) {
       setActiveTab(initialTab);
       setAuditReason("");
     }
-  }, [isOpen, playerId, initialTab]);
+  }
 
   const copyToClipboard = (text: string, label: string, key: string) => {
     if (!text) return;
@@ -134,8 +140,8 @@ export function PlayerDetailDrawer({
       setAuditReason("");
       setIsConfirmRestrictionsOpen(false);
       onPlayerUpdated?.();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to update wallet restrictions.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update wallet restrictions.");
     } finally {
       setIsSavingRestrictions(false);
     }
@@ -154,8 +160,8 @@ export function PlayerDetailDrawer({
       toast.success("Official Fair Play warning issued.");
       setIsWarnDialogOpen(false);
       onPlayerUpdated?.();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to issue warning.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to issue warning.");
     } finally {
       setIsWarningPlayer(false);
     }
@@ -173,8 +179,8 @@ export function PlayerDetailDrawer({
       toast.success("Player account banned and wallet frozen.");
       setIsBanDialogOpen(false);
       onPlayerUpdated?.();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to ban player.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to ban player.");
     } finally {
       setIsBanningPlayer(false);
     }
@@ -689,8 +695,13 @@ export function PlayerDetailDrawer({
 
                   {wallet?.recentTransactions && wallet.recentTransactions.length > 0 ? (
                     <div className="divide-y divide-border/50 text-xs">
-                      {wallet.recentTransactions.map((tx: any) => {
-                        const isTxCredit = tx.entryType === "credit";
+                      {wallet.recentTransactions.map((tx) => {
+                        const isTxCredit =
+                          tx.entryType === "deposit_credit" ||
+                          tx.entryType === "match_payout" ||
+                          tx.entryType === "match_unlock" ||
+                          tx.entryType === "withdrawal_reversal" ||
+                          (tx.entryType === "admin_adjustment" && tx.amountSantims > 0);
                         return (
                           <div
                             key={tx._id}
@@ -856,13 +867,16 @@ export function PlayerDetailDrawer({
 
                   {auditHistory.length > 0 ? (
                     <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-border/70">
-                      {auditHistory.map((log: any) => {
-                        let parsedMeta: any = null;
+                      {auditHistory.map((log) => {
+                        let parsedMeta: { adminClerkId?: string; freezeEntireWallet?: boolean } | null = null;
                         if (log.metadata) {
                           try {
-                            parsedMeta = JSON.parse(log.metadata);
+                            const decoded: unknown = JSON.parse(log.metadata);
+                            if (decoded && typeof decoded === "object") {
+                              parsedMeta = decoded as { adminClerkId?: string; freezeEntireWallet?: boolean };
+                            }
                           } catch {
-                            parsedMeta = log.metadata;
+                            parsedMeta = null;
                           }
                         }
 

@@ -1,25 +1,60 @@
 // src/app/api/finance/webhook/verify-et/route.ts
-// Asynchronous Webhook listener for Verify.et payment confirmations
+// Authenticated asynchronous Webhook listener for Verify.et payment confirmations
 
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../../../../../convex/_generated/api";
+import {
+  getRequiredConvexUrl,
+  timingSafeEqualStrings,
+  verifyHmacSha256Hex,
+} from "@/lib/security/server";
 
 export const dynamic = "force-dynamic";
 
+const MAX_WEBHOOK_BYTES = 512 * 1024;
+
 export async function POST(request: Request): Promise<Response> {
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 512 * 1024) {
+  if (contentLength > MAX_WEBHOOK_BYTES) {
     return new Response("Payload too large", { status: 413 });
+  }
+
+  const webhookSecret = (process.env.VERIFY_ET_WEBHOOK_SECRET || "").trim();
+  if (!webhookSecret) {
+    console.error("[Verify.et Webhook] VERIFY_ET_WEBHOOK_SECRET not configured");
+    return new Response("Webhook secret not configured", { status: 503 });
+  }
+
+  const rawBody = await request.text();
+  if (Buffer.byteLength(rawBody, "utf8") > MAX_WEBHOOK_BYTES) {
+    return new Response("Payload too large", { status: 413 });
+  }
+
+  const sigHeader =
+    request.headers.get("x-verify-et-signature") ||
+    request.headers.get("x-webhook-signature") ||
+    request.headers.get("x-signature") ||
+    "";
+  const secretHeader =
+    request.headers.get("x-webhook-secret") ||
+    (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+
+  const isAuthorized =
+    (sigHeader.length > 0 && verifyHmacSha256Hex(rawBody, sigHeader, webhookSecret)) ||
+    (secretHeader.length > 0 && timingSafeEqualStrings(secretHeader, webhookSecret));
+
+  if (!isAuthorized) {
+    console.error("[Verify.et Webhook] Rejected unauthenticated or invalid webhook request");
+    return new Response("Unauthorized webhook", { status: 401 });
   }
 
   let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    body = JSON.parse(rawBody) as Record<string, unknown>;
   } catch {
     return new Response("Invalid JSON", { status: 400 });
   }
 
-  // Extract event payload from Verify.et format
   const data = (body.data as Record<string, unknown>) || body;
 
   const reference =
@@ -32,27 +67,29 @@ export async function POST(request: Request): Promise<Response> {
   const verifiedAmount =
     typeof rawAmount === "number" ? rawAmount : parseFloat(String(rawAmount || "0"));
   const provider = String(data.bank || data.provider || "telebirr").toLowerCase();
-  const senderName = (data.senderName as string) || (data.sender as string) || (data.payerName as string);
+  const senderName =
+    (data.senderName as string) ||
+    (data.sender as string) ||
+    (data.payerName as string);
 
-  if (!reference) {
+  if (!reference || !reference.trim()) {
     return new Response("Missing reference", { status: 400 });
   }
 
-  // If status is not verified or completed, return 200 acknowledging reception
   if (status !== "completed" && status !== "verified" && status !== "success") {
     return Response.json({ received: true, status });
   }
 
-  const convexUrl =
-    process.env.NEXT_PUBLIC_CONVEX_URL || "https://fast-oyster-971.convex.cloud";
-  const convex = new ConvexHttpClient(convexUrl);
-
-  const webhookSecret =
-    process.env.VERIFY_ET_WEBHOOK_SECRET || process.env.EVE_SERVER_SECRET || "";
+  if (!Number.isFinite(verifiedAmount) || verifiedAmount <= 0) {
+    return new Response("Invalid verified amount", { status: 400 });
+  }
 
   try {
+    const convexUrl = getRequiredConvexUrl();
+    const convex = new ConvexHttpClient(convexUrl);
+
     const result = await convex.mutation(api.deposits.creditVerifyEtWebhook, {
-      transactionReference: reference,
+      transactionReference: reference.trim(),
       verifiedAmount,
       provider,
       senderName,

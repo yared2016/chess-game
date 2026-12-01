@@ -1,12 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { as, makeTest, signUp } from "./harness.setup";
 
 async function signUpAdmin(t: ReturnType<typeof makeTest>, username: string = "admin_yared") {
   const identity = {
-    subject: "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki",
+    subject: "user_feedback_admin_test",
     nickname: username,
-    email: "yaredusk0@gmail.com",
+    email: "feedback-admin@abaychess-test.local",
     pictureUrl: `https://img.clerk.com/${username}.png`,
   };
   const id = await t.run(async (ctx) =>
@@ -39,7 +40,7 @@ describe("feedback.generateUploadUrl", () => {
   });
 });
 
-async function createTestGame(t: ReturnType<typeof makeTest>, whiteId: any, blackId: any) {
+async function createTestGame(t: ReturnType<typeof makeTest>, whiteId: Id<"players">, blackId: Id<"players">) {
   return await t.run(async (ctx) =>
     ctx.db.insert("games", {
       whiteId,

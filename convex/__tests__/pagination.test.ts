@@ -114,9 +114,9 @@ describe("Global 10-per-page Convex pagination", () => {
     });
     expect(legacyAi.length).toBe(2);
 
-    expect(firstAiGameId).not.toBeNull();
+    if (!firstAiGameId) throw new Error("expected firstAiGameId");
     const pgn = await as(t, alice).query(api.games.getGamePgn, {
-      gameId: firstAiGameId as any,
+      gameId: firstAiGameId,
     });
     expect(pgn).toContain("{game-1}");
   });
@@ -183,11 +183,13 @@ describe("Global 10-per-page Convex pagination", () => {
       }
     });
 
-    const tPage1 = await t.query(api.tournaments.listTournamentsPaginated, { page: 1 });
-    expect(tPage1.items.length).toBe(10);
-    expect(tPage1.totalPages).toBe(2);
-    const tPage2 = await t.query(api.tournaments.listTournamentsPaginated, { page: 2 });
-    expect(tPage2.items.length).toBe(3);
+    await expect(
+      t.query(api.tournaments.listTournamentsPaginated, { page: 1 }),
+    ).rejects.toThrow("feature-disabled");
+    const preservedTournaments = await t.run(async (ctx) => {
+      return (await ctx.db.query("tournaments").collect()).length;
+    });
+    expect(preservedTournaments).toBe(13);
 
     const nPage1 = await as(t, alice).query(api.notifications.getMyNotificationsPaginated, {
       filter: "all",

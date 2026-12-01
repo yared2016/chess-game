@@ -33,9 +33,9 @@ Welcome to **Abay Chess**, Ethiopia's premier real-time online 3D chess platform
 ### 3. Match Stakes, Escrow & Settlements
 3.1. When two players agree to enter a staked match, both players' stakes are atomically locked in platform escrow (Account 2020) upon match start.  
 3.2. Upon verified game conclusion:
-- **Decisive Win:** Winner receives the gross pot minus platform commission. Platform rake is strictly 10%.
-- **Organic Draw (Stalemate, 50-move rule, threefold repetition, insufficient material):** 100% full stake refund to both players; 0% platform rake.
-- **Mutual Draw Agreement:** Subject to the platform mutual draw policy.
+- **Decisive Win:** Winner receives 90% of the combined gross pot (10% platform commission).
+- **Ordinary Draw (Stalemate, 50-move rule, threefold repetition, insufficient material):** 100% full stake refund to both players; 0% platform rake.
+- **Approved Mutual Draw Agreement:** Each player receives 95% of their original stake; the platform retains 5% of each original stake (10% of one original stake total).
 3.3. Disconnections and abandons are governed by official chess time control rules. If a player leaves the match and fails to reconnect within the abandonment window, the game is declared a loss by abandonment.
 
 ---
@@ -43,7 +43,7 @@ Welcome to **Abay Chess**, Ethiopia's premier real-time online 3D chess platform
 ### 4. Player Balances, Deposits & Net Withdrawal Guarantee
 4.1. Player deposits represent liabilities owed to players (Account 2010). Funds remain the legal property of the player.  
 4.2. **Zero Platform Markup:** Abay Chess charges **0% internal fee** on deposits and withdrawals. All revenue is derived exclusively from match commission rake.  
-4.3. **Net Withdrawal Guarantee:** When you request a payout of $X$ ETB, you receive exactly $X$ ETB in your bank or mobile wallet. External network provider transfer fees are quoted and deducted from your available balance prior to confirmation.  
+4.3. **Net Withdrawal Guarantee:** When you request a payout of X ETB, you receive exactly X ETB in your bank or mobile wallet. External network provider transfer fees (F) are quoted and reserved from your available balance (X + F) prior to confirmation.  
 4.4. **Withdrawal Requirements:**
 - **Minimum Withdrawal:** 100.00 ETB (10,000 santims) for standard withdrawals. If your legitimate balance is below 100.00 ETB, you may execute an account-closure withdrawal for your full remaining balance.
 - **First-Time Withdrawal Eligibility:** Players must complete at least three (3) legitimate, non-abandoned chess matches prior to initiating their first withdrawal. Deposited funds are never confiscated.
@@ -118,7 +118,7 @@ export const DEFAULT_PAYMENTS_CONTENT = `# Abay Chess — Payment & Payout Polic
 ### 1. Platform Fee Structure
 1.1. **Zero Deposit Markup:** Abay Chess charges **0.00 ETB** on all incoming deposits.  
 1.2. **Zero Withdrawal Markup:** Abay Chess charges **0.00 ETB** internal markup on withdrawals.  
-1.3. **Game Commission:** Platform operating revenue is derived strictly from a 10% rake on decisive winning match pots. Organic draws incur 0% commission.
+1.3. **Game Commission:** Platform operating revenue is derived from a 10% rake on decisive winning match pots and 5% of each stake on approved mutually agreed draws (10% of one stake total). Ordinary chess draws incur 0% commission.
 
 ---
 
@@ -150,11 +150,11 @@ Abay Chess currently supports verified Ethiopian payment corridors:
 ---
 
 ### 3. Net Withdrawal Guarantee
-3.1. When a player requests a net payout of $X$ ETB, the player receives exactly $X$ ETB in their destination account.  
-3.2. Quoted provider fees ($F$) are reserved from the player's available wallet balance at request time ($X + F$).  
+3.1. When a player requests a net payout of X ETB, the player receives exactly X ETB in their destination account.  
+3.2. Quoted provider fees (F) are reserved from the player's available wallet balance at request time (X + F).  
 3.3. In the event of bank fee variances:
-- **Under-Collection:** If the bank charges $f > F$, Abay Chess absorbs the deficit into Account 5010. The player's net payout $X$ is never reduced.
-- **Over-Collection:** If the bank charges $f < F$, the excess fee $(F - f)$ is automatically refunded to the player's wallet balance (Account 2010).
+- **Under-Collection:** If the bank charges actual fee f > F, Abay Chess absorbs the deficit into Account 5010. The player's net payout X is never reduced.
+- **Over-Collection:** If the bank charges actual fee f < F, the excess fee (F - f) is automatically refunded to the player's wallet balance (Account 2010).
 
 ---
 

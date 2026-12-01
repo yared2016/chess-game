@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
     username: "testuser",
     displayName: "Test User",
     profileCompleted: false,
-  } as any,
+  } as { _id: string; username: string; displayName: string; profileCompleted: boolean } | null | undefined,
   checkAvailability: vi.fn().mockResolvedValue({ available: true }),
   completeProfile: vi.fn().mockResolvedValue({ success: true }),
 }));
@@ -18,10 +18,10 @@ import { getFunctionName } from "convex/server";
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: state.authenticated }),
-  useQuery: (queryKey: any, args: any) => {
+  useQuery: (queryKey: unknown, args: unknown) => {
     if (args === "skip" || queryKey === "skip") return undefined;
     try {
-      const name = getFunctionName(queryKey);
+      const name = getFunctionName(queryKey as Parameters<typeof getFunctionName>[0]);
       if (name === "players:checkUsernameAvailability") return { available: true };
       if (name === "players:me") return state.me;
     } catch {}

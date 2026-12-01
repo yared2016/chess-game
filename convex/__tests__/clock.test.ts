@@ -91,7 +91,7 @@ describe('clockEngine.ts', () => {
   });
 
   test('getServerClockSnapshot returns correct ongoing time', () => {
-    let state = initClock({ baseTimeMs: 5000, incrementMs: 0, delayMs: 0 });
+    const state = initClock({ baseTimeMs: 5000, incrementMs: 0, delayMs: 0 });
     state.lastTickAt = 1000;
     // Server now is 2000. Elapsed: 1000. White time should be 4000.
     const snap = getServerClockSnapshot(state, 2000);

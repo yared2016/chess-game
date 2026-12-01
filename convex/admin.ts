@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { requireAdmin } from "./lib/auth";
+import { isFeatureEnabled } from "./lib/featureFlags";
 import { buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
 
 export const isAdmin = query({
@@ -22,17 +23,29 @@ export const platformStats = query({
   handler: async (ctx) => {
     const adminPlayer = await requireAdmin(ctx);
 
-    const commissions = await ctx.db.query("commissions").collect();
+    const commissions = await ctx.db
+      .query("commissions")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
     const totalCommissionEarned = commissions.reduce((sum, c) => sum + c.amount, 0);
     const pendingCommission = commissions.filter((c) => !c.transferred).reduce((sum, c) => sum + c.amount, 0);
 
-    const users = await ctx.db.query("players").collect();
+    const users = await ctx.db.query("players").order("desc").take(MAX_COUNT_SCAN);
     const totalUsers = users.length;
 
-    const deposits = await ctx.db.query("deposits").withIndex("by_status", (q) => q.eq("status", "approved")).collect();
+    const deposits = await ctx.db
+      .query("deposits")
+      .withIndex("by_status", (q) => q.eq("status", "approved"))
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
     const totalDeposits = deposits.reduce((sum, d) => sum + d.amount, 0);
 
-    const withdrawals = await ctx.db.query("withdrawals").withIndex("by_status", (q) => q.eq("status", "completed")).collect();
+    const withdrawals = await ctx.db
+      .query("withdrawals")
+      .withIndex("by_status", (q) => q.eq("status", "completed"))
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
     const totalWithdrawals = withdrawals.reduce((sum, w) => sum + w.amount, 0);
 
     const adminWallet = adminPlayer._id
@@ -70,7 +83,7 @@ export const markCommissionTransferred = mutation({
       .query("commissions")
       .withIndex("by_transferred", (q) => q.eq("transferred", false))
       .order("asc")
-      .collect();
+      .take(500);
 
     let remaining = args.amount ?? untransferred.reduce((sum, c) => sum + c.amount, 0);
 
@@ -96,10 +109,14 @@ export const syncCommissionsToWallet = mutation({
       throw new Error("owner-player-wallet-unavailable");
     }
 
-    const commissions = await ctx.db.query("commissions").collect();
+    const commissions = await ctx.db
+      .query("commissions")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
     const totalCommission = commissions.reduce((sum, c) => sum + c.amount, 0);
 
-    let adminWallet = await ctx.db
+    const adminWallet = await ctx.db
       .query("wallets")
       .withIndex("by_userId", (q) => q.eq("userId", adminPlayerId))
       .unique();
@@ -209,18 +226,26 @@ export const financialReconciliation = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
 
-    const deposits = await ctx.db.query("deposits").collect();
-    const withdrawals = await ctx.db.query("withdrawals").collect();
-    const wallets = await ctx.db.query("wallets").collect();
-    const commissions = await ctx.db.query("commissions").collect();
+    const [approvedDeposits, completedWithdrawals, wallets, commissions] = await Promise.all([
+      ctx.db
+        .query("deposits")
+        .withIndex("by_status", (q) => q.eq("status", "approved"))
+        .take(MAX_COUNT_SCAN),
+      ctx.db
+        .query("withdrawals")
+        .withIndex("by_status", (q) => q.eq("status", "completed"))
+        .take(MAX_COUNT_SCAN),
+      ctx.db.query("wallets").take(MAX_COUNT_SCAN),
+      ctx.db
+        .query("commissions")
+        .withIndex("by_createdAt")
+        .order("desc")
+        .take(MAX_COUNT_SCAN),
+    ]);
 
-    const totalDepositsApproved = deposits
-      .filter((d) => d.status === "approved")
-      .reduce((sum, d) => sum + d.amount, 0);
+    const totalDepositsApproved = approvedDeposits.reduce((sum, d) => sum + d.amount, 0);
 
-    const totalWithdrawalsCompleted = withdrawals
-      .filter((w) => w.status === "completed")
-      .reduce((sum, w) => sum + w.amount, 0);
+    const totalWithdrawalsCompleted = completedWithdrawals.reduce((sum, w) => sum + w.amount, 0);
 
     const totalUserAvailableBalance = wallets.reduce((sum, w) => sum + w.availableBalance, 0);
     const totalUserLockedBalance = wallets.reduce((sum, w) => sum + w.lockedBalance, 0);
@@ -250,26 +275,43 @@ export const getPlatformKpis = query({
 
     const now = Date.now();
     const startOfToday = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+    const thirtyDaysAgoStart = new Date(
+      new Date().getFullYear(),
+      new Date().getMonth(),
+      new Date().getDate() - 29,
+    ).getTime();
 
-    // 1. Total players
-    const allPlayers = await ctx.db.query("players").collect();
+    // 1. Total players (bounded)
+    const allPlayers = await ctx.db.query("players").order("desc").take(MAX_COUNT_SCAN);
     const totalPlayers = allPlayers.length;
 
     // 2. Online now (lastSeen < 60_000) & previous minute (60s..120s ago) via index
     const recentPresences = await ctx.db
       .query("userPresence")
       .withIndex("by_lastSeen", (q) => q.gte("lastSeen", now - 120_000))
-      .collect();
+      .take(MAX_COUNT_SCAN);
     const onlineNow = recentPresences.filter((p) => now - p.lastSeen < 60_000).length;
 
-    // 3. Active games & games today
-    const allGames = await ctx.db.query("games").collect();
+    // 3. Active games (via status index) & games in last 30 days (via createdAt index)
+    const [activeStatusGames, recentGames30d] = await Promise.all([
+      ctx.db
+        .query("games")
+        .withIndex("by_status", (q) => q.eq("status", "active"))
+        .take(MAX_COUNT_SCAN),
+      ctx.db
+        .query("games")
+        .withIndex("by_createdAt", (q) => q.gte("createdAt", thirtyDaysAgoStart))
+        .take(MAX_COUNT_SCAN),
+    ]);
     let activeGames = 0;
-    let gamesToday = 0;
     let lockedEscrow = 0;
-
-    for (const g of allGames) {
-      if (g.status === "active" || (g.status as string) === "in_progress") {
+    for (const g of activeStatusGames) {
+      activeGames++;
+      lockedEscrow += g.escrowTotal ?? (g.stake ? g.stake * 2 : 0);
+    }
+    let gamesToday = 0;
+    for (const g of recentGames30d) {
+      if ((g.status as string) === "in_progress") {
         activeGames++;
         lockedEscrow += g.escrowTotal ?? (g.stake ? g.stake * 2 : 0);
       }
@@ -278,9 +320,29 @@ export const getPlatformKpis = query({
       }
     }
 
-    // 4. Deposits
-    const manualDeposits = await ctx.db.query("deposits").collect();
-    const finDeposits = await ctx.db.query("financialDeposits").collect();
+    // 4. Deposits (indexed by status rather than full table scan)
+    const [
+      manualDepositsApproved,
+      manualDepositsPending,
+      finDepositsCredited,
+      finDepositsPendingProvider,
+      finDepositsVerifying,
+      finDepositsFailed,
+    ] = await Promise.all([
+      ctx.db.query("deposits").withIndex("by_status", (q) => q.eq("status", "approved")).take(MAX_COUNT_SCAN),
+      ctx.db.query("deposits").withIndex("by_status", (q) => q.eq("status", "pending")).take(500),
+      ctx.db.query("financialDeposits").withIndex("by_status", (q) => q.eq("status", "credited")).take(MAX_COUNT_SCAN),
+      ctx.db.query("financialDeposits").withIndex("by_status", (q) => q.eq("status", "pending_provider")).take(500),
+      ctx.db.query("financialDeposits").withIndex("by_status", (q) => q.eq("status", "verifying")).take(500),
+      ctx.db.query("financialDeposits").withIndex("by_status", (q) => q.eq("status", "failed")).take(500),
+    ]);
+    const manualDeposits = [...manualDepositsApproved, ...manualDepositsPending];
+    const finDeposits = [
+      ...finDepositsCredited,
+      ...finDepositsPendingProvider,
+      ...finDepositsVerifying,
+      ...finDepositsFailed,
+    ];
 
     let approvedDepositsTotal = 0;
     let depositsToday = 0;
@@ -312,9 +374,35 @@ export const getPlatformKpis = query({
       }
     }
 
-    // 5. Withdrawals
-    const manualWithdrawals = await ctx.db.query("withdrawals").collect();
-    const finWithdrawals = await ctx.db.query("financialWithdrawals").collect();
+    // 5. Withdrawals (indexed by status)
+    const [
+      manualWithdrawalsCompleted,
+      manualWithdrawalsPending,
+      finWithdrawalsCompleted,
+      finWithdrawalsReserved,
+      finWithdrawalsSubmitted,
+      finWithdrawalsProviderPending,
+      finWithdrawalsFailed,
+      finWithdrawalsReversed,
+    ] = await Promise.all([
+      ctx.db.query("withdrawals").withIndex("by_status", (q) => q.eq("status", "completed")).take(MAX_COUNT_SCAN),
+      ctx.db.query("withdrawals").withIndex("by_status", (q) => q.eq("status", "pending")).take(500),
+      ctx.db.query("financialWithdrawals").withIndex("by_status", (q) => q.eq("status", "completed")).take(MAX_COUNT_SCAN),
+      ctx.db.query("financialWithdrawals").withIndex("by_status", (q) => q.eq("status", "reserved")).take(500),
+      ctx.db.query("financialWithdrawals").withIndex("by_status", (q) => q.eq("status", "provider_submitted")).take(500),
+      ctx.db.query("financialWithdrawals").withIndex("by_status", (q) => q.eq("status", "provider_pending")).take(500),
+      ctx.db.query("financialWithdrawals").withIndex("by_status", (q) => q.eq("status", "failed")).take(500),
+      ctx.db.query("financialWithdrawals").withIndex("by_status", (q) => q.eq("status", "reversed")).take(500),
+    ]);
+    const manualWithdrawals = [...manualWithdrawalsCompleted, ...manualWithdrawalsPending];
+    const finWithdrawals = [
+      ...finWithdrawalsCompleted,
+      ...finWithdrawalsReserved,
+      ...finWithdrawalsSubmitted,
+      ...finWithdrawalsProviderPending,
+      ...finWithdrawalsFailed,
+      ...finWithdrawalsReversed,
+    ];
 
     let completedWithdrawalsTotal = 0;
     let withdrawalsToday = 0;
@@ -357,15 +445,19 @@ export const getPlatformKpis = query({
     // 6. Platform Balance (approved deposits minus completed withdrawals)
     const platformBalance = approvedDepositsTotal - completedWithdrawalsTotal;
 
-    // 7. User liabilities (wallets available balance)
-    const allWallets = await ctx.db.query("wallets").collect();
+    // 7. User liabilities (wallets available balance, bounded)
+    const allWallets = await ctx.db.query("wallets").take(MAX_COUNT_SCAN);
     let userLiabilities = 0;
     for (const w of allWallets) {
       userLiabilities += w.availableSantims ? w.availableSantims / 100 : (w.availableBalance ?? 0);
     }
 
     // 8. Commissions & Revenue Today
-    const allCommissions = await ctx.db.query("commissions").collect();
+    const allCommissions = await ctx.db
+      .query("commissions")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
     let revenueToday = 0;
     let totalCommissionAllTime = 0;
     for (const c of allCommissions) {
@@ -388,20 +480,20 @@ export const getPlatformKpis = query({
     const failedChapaPayments = await ctx.db
       .query("chapaPayments")
       .withIndex("by_status", (q) => q.eq("status", "failed"))
-      .collect();
+      .take(500);
     const failedChapaCount = failedChapaPayments.length;
 
     // 10. Pending fair play reports
     const fairPlayReports = await ctx.db
       .query("fairPlayReports")
       .withIndex("by_status", (q) => q.eq("status", "pending"))
-      .collect();
+      .take(500);
 
     // 11. User feedback NEW
     const newFeedback = await ctx.db
       .query("feedback")
       .withIndex("by_status", (q) => q.eq("status", "NEW"))
-      .collect();
+      .take(500);
 
     // 12. System alerts (reconciliation variance)
     const variance = platformBalance - (userLiabilities + lockedEscrow + pendingWithdrawalReserve);
@@ -428,7 +520,7 @@ export const getPlatformKpis = query({
     ).length;
     const trendOnlineNow = formatTrend(onlineNow, onlinePrevious);
 
-    const gamesYesterday = allGames.filter(
+    const gamesYesterday = recentGames30d.filter(
       (g) => g.createdAt >= startOfYesterday && g.createdAt < startOfToday
     ).length;
     const trendActiveGames = formatTrend(activeGames, gamesYesterday);
@@ -459,7 +551,7 @@ export const getPlatformKpis = query({
     const trendPlatformBalance = formatTrend(platformBalance, platformBalanceYesterday);
 
     let escrowYesterday = 0;
-    for (const g of allGames) {
+    for (const g of recentGames30d) {
       if (g.createdAt >= startOfYesterday && g.createdAt < startOfToday) {
         escrowYesterday += g.escrowTotal ?? (g.stake ? g.stake * 2 : 0);
       }
@@ -565,7 +657,7 @@ export const getPlatformKpis = query({
         }
       }
 
-      const dayGames = allGames.filter(
+      const dayGames = recentGames30d.filter(
         (g) => g.createdAt >= dayStart && g.createdAt < dayEnd
       ).length;
 
@@ -1078,7 +1170,7 @@ export const getRecentActivity = query({
       description: string;
       amount?: number;
       status?: string;
-      metadata?: Record<string, any>;
+      metadata?: Record<string, unknown>;
     }> = [];
 
     for (const d of manualDeps) {
@@ -1184,11 +1276,11 @@ export const getSystemHealth = query({
     const measuredLatencyMs = Math.max(1, Date.now() - startDbPing);
     const latency = `${measuredLatencyMs}ms`;
 
-    // Compute transaction error rate from recorded failures vs total operations
+    // Compute transaction error rate across recent operations (bounded to latest 250 per table)
     const [finDeps, chapaPays, finWdrs] = await Promise.all([
-      ctx.db.query("financialDeposits").collect(),
-      ctx.db.query("chapaPayments").collect(),
-      ctx.db.query("financialWithdrawals").collect(),
+      ctx.db.query("financialDeposits").withIndex("by_createdAt").order("desc").take(250),
+      ctx.db.query("chapaPayments").order("desc").take(250),
+      ctx.db.query("financialWithdrawals").withIndex("by_createdAt").order("desc").take(250),
     ]);
 
     const totalTransactions = finDeps.length + chapaPays.length + finWdrs.length;
@@ -1458,7 +1550,8 @@ export const getPlayerDetails = query({
     const reports = await ctx.db
       .query("fairPlayReports")
       .withIndex("by_reportedPlayerId", (q) => q.eq("reportedPlayerId", player._id))
-      .collect();
+      .order("desc")
+      .take(100);
 
     const auditLogs = await ctx.db
       .query("financialAuditLogs")
@@ -1575,7 +1668,7 @@ export const getLiveMatchesAndTournaments = query({
       .take(6);
 
     // If fewer than 4 active online games, also fetch latest completed online games for rich context
-    let candidateGames = [...activeGames];
+    const candidateGames = [...activeGames];
     if (candidateGames.length < 4) {
       const recentCompleted = await ctx.db
         .query("games")
@@ -1623,15 +1716,17 @@ export const getLiveMatchesAndTournaments = query({
       })
     );
 
-    // 2. Active & upcoming tournaments
-    const allTournaments = await ctx.db.query("tournaments").order("desc").take(8);
+    // 2. Active & upcoming tournaments (skipped while tournaments feature flag is disabled)
     const now = Date.now();
+    const allTournaments = isFeatureEnabled("tournaments")
+      ? await ctx.db.query("tournaments").order("desc").take(8)
+      : [];
     const tournaments = await Promise.all(
       allTournaments.map(async (t) => {
         const participants = await ctx.db
           .query("tournamentParticipants")
           .withIndex("by_tournamentId_and_score", (q) => q.eq("tournamentId", t._id))
-          .collect();
+          .take(500);
 
         let currentStatus = t.status;
         if (now >= t.endsAt) {

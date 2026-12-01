@@ -11,6 +11,7 @@ import {
   matchPhoneNumber,
   matchReceiver,
 } from "@/lib/payments/verify-et/client";
+import { getRequiredConvexUrl } from "@/lib/security/server";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,21 @@ export async function POST(request: Request): Promise<Response> {
   const { userId: clerkUserId, getToken } = await auth();
   if (!clerkUserId) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const token = await getToken({ template: "convex" }).catch(() => null);
+  if (!token) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const serverSecret = (
+    process.env.VERIFY_ET_WEBHOOK_SECRET ||
+    process.env.EVE_SERVER_SECRET ||
+    ""
+  ).trim();
+  if (!serverSecret) {
+    console.error("[Verify.et Deposit API] Missing VERIFY_ET_WEBHOOK_SECRET / EVE_SERVER_SECRET");
+    return Response.json({ error: "system_misconfigured_missing_server_secret" }, { status: 503 });
   }
 
   let body: {
@@ -37,36 +53,62 @@ export async function POST(request: Request): Promise<Response> {
 
   const { depositId, paymentMethod, transactionReference, amount, senderName, senderPhone } = body;
 
-  if (!depositId || !transactionReference?.trim() || !amount || amount <= 0) {
+  if (
+    !depositId ||
+    !transactionReference?.trim() ||
+    typeof amount !== "number" ||
+    !Number.isFinite(amount) ||
+    amount < 50
+  ) {
     return Response.json(
-      { error: "Missing required fields (depositId, transactionReference, amount)" },
+      { error: "Missing or invalid required fields (depositId, transactionReference, amount >= 50)" },
+      { status: 400 },
+    );
+  }
+
+  const channel = (paymentMethod || "telebirr").toLowerCase().trim();
+  if (channel === "cbe_birr") {
+    return Response.json(
+      { error: "CBE Birr channel is disabled. Please use Telebirr or CBE Bank." },
       { status: 400 },
     );
   }
 
   const cleanRef = transactionReference.trim();
-  const channel = paymentMethod || "telebirr";
-
-  const convexUrl =
-    process.env.NEXT_PUBLIC_CONVEX_URL || "https://fast-oyster-971.convex.cloud";
 
   try {
+    const convexUrl = getRequiredConvexUrl();
     const convex = new ConvexHttpClient(convexUrl);
-    const token = await getToken({ template: "convex" }).catch(() => null);
-    if (token) convex.setAuth(token);
+    convex.setAuth(token);
 
-    // Call Verify.et API
+    // 0. Check deposit ownership, pending status, wallet state, and server rate-limit BEFORE external API call
+    const prep = await convex.mutation(api.deposits.prepareVerifyEtCheck, {
+      depositId: depositId as Id<"deposits">,
+    });
+
+    if (prep.alreadyCredited) {
+      return Response.json({
+        success: true,
+        verified: true,
+        status: "completed",
+        depositId,
+        amount: prep.amount,
+        alreadyCredited: true,
+      });
+    }
+
+    // 1. Call Verify.et API
     const verifyResult = await verifyTransactionWithVerifyEt({
       bank: channel,
       reference: cleanRef,
-      amount,
+      amount: prep.amount,
       phone: senderPhone?.trim(),
       idempotencyKey: `verify_et_${depositId}_${cleanRef}`,
     });
 
     if (verifyResult.verified && verifyResult.status === "completed") {
-      // 1. Receiver verification: Ignored for testing purposes per admin request
-      const ENFORCE_RECEIVER_MATCH = process.env.ENFORCE_RECEIVER_MATCH === "true";
+      // 2. Receiver verification is enforced by default (explicit opt-out requires "false" for offline tests only)
+      const ENFORCE_RECEIVER_MATCH = process.env.ENFORCE_RECEIVER_MATCH !== "false";
       if (ENFORCE_RECEIVER_MATCH) {
         const receiverCheck = matchReceiver(
           channel,
@@ -80,18 +122,19 @@ export async function POST(request: Request): Promise<Response> {
               verified: false,
               status: "failed",
               error:
-                "Verification failed: This transfer was not sent to the official Abay Chess account (0987678228 / Yared Tekleye).",
+                "Verification failed: This transfer was not sent to the official Abay Chess recipient account.",
             },
             { status: 400 },
           );
         }
       }
 
-      // 2. Strictly validate exact net amount returned from bank (without leaking actual amount or fee)
+      // 3. Strictly validate exact net amount returned from bank against persisted deposit amount
       const verifiedNet = verifyResult.settledAmount ?? verifyResult.amount;
       if (
         !verifiedNet ||
-        Math.round(verifiedNet * 100) !== Math.round(amount * 100)
+        !Number.isFinite(verifiedNet) ||
+        Math.round(verifiedNet * 100) !== Math.round(prep.amount * 100)
       ) {
         return Response.json(
           {
@@ -99,13 +142,13 @@ export async function POST(request: Request): Promise<Response> {
             verified: false,
             status: "failed",
             error:
-              "Deposit amount mismatch. Please enter the exact deposit amount without any provider transfer fees (e.g. 1000 ETB, not 1005 ETB).",
+              "Deposit amount mismatch. Please enter the exact deposit amount without any provider transfer fees.",
           },
           { status: 400 },
         );
       }
 
-      // 2. Validate sender name if exposed by bank (without leaking bank sender name)
+      // 4. Validate sender name if exposed by bank
       if (verifyResult.senderName) {
         if (!senderName || !senderName.trim()) {
           return Response.json(
@@ -118,8 +161,7 @@ export async function POST(request: Request): Promise<Response> {
             { status: 400 },
           );
         }
-        const isNameMatch = matchSenderName(senderName, verifyResult.senderName);
-        if (!isNameMatch) {
+        if (!matchSenderName(senderName, verifyResult.senderName)) {
           return Response.json(
             {
               success: false,
@@ -132,7 +174,7 @@ export async function POST(request: Request): Promise<Response> {
         }
       }
 
-      // 3. Validate phone number / sender account if exposed by bank (without leaking phone number)
+      // 5. Validate sender phone / account if exposed by bank
       if (verifyResult.senderPhone) {
         if (!senderPhone || !senderPhone.trim()) {
           return Response.json(
@@ -145,8 +187,7 @@ export async function POST(request: Request): Promise<Response> {
             { status: 400 },
           );
         }
-        const isPhoneMatch = matchPhoneNumber(senderPhone, verifyResult.senderPhone);
-        if (!isPhoneMatch) {
+        if (!matchPhoneNumber(senderPhone, verifyResult.senderPhone)) {
           return Response.json(
             {
               success: false,
@@ -159,17 +200,17 @@ export async function POST(request: Request): Promise<Response> {
         }
       }
 
-      // Atomically credit wallet via Convex mutation
+      // 6. Atomically credit wallet via verified server-only Convex mutation
       const creditRes = await convex.mutation(api.deposits.autoCreditVerifyEt, {
         depositId: depositId as Id<"deposits">,
         transactionReference: cleanRef,
-        verifiedAmount: verifiedNet ?? verifyResult.amount ?? amount,
+        verifiedAmount: verifiedNet,
         provider: channel,
         senderName: verifyResult.senderName || senderName,
         senderPhone: verifyResult.senderPhone || senderPhone?.trim(),
         rawVerifyData: JSON.stringify(verifyResult.raw || verifyResult),
-        webhookSecret: process.env.EVE_SERVER_SECRET,
-        clerkUserId: clerkUserId,
+        webhookSecret: serverSecret,
+        clerkUserId,
       });
 
       if (creditRes.alreadyCredited) {
@@ -189,7 +230,7 @@ export async function POST(request: Request): Promise<Response> {
         verified: true,
         status: "completed",
         depositId,
-        amount: creditRes.amount ?? amount,
+        amount: creditRes.amount ?? prep.amount,
         alreadyCredited: creditRes.alreadyCredited ?? false,
       });
     }
@@ -218,7 +259,16 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (err: unknown) {
     console.error("[Verify.et Deposit API] Error:", err);
-    const errorMessage = err instanceof Error ? err.message : "Verification service error";
-    return Response.json({ error: errorMessage }, { status: 500 });
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("rate-limit-exceeded")) {
+      return Response.json(
+        { error: "Too many verification attempts. Please wait a minute and try again." },
+        { status: 429 },
+      );
+    }
+    if (msg.includes("unauthorized-deposit") || msg.includes("deposit-not-found")) {
+      return Response.json({ error: "Deposit request not found." }, { status: 404 });
+    }
+    return Response.json({ error: "Verification service error" }, { status: 500 });
   }
 }

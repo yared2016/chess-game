@@ -2,12 +2,18 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { requirePlayer, requireAdmin, optionalPlayer } from "./lib/auth";
+import {
+  requirePlayer,
+  requireAdmin,
+  optionalPlayer,
+  assertValidServerSecret,
+} from "./lib/auth";
 import { MIN_DEPOSIT } from "./lib/constants";
 import { vPayoutMethod, vVerificationMethod } from "./lib/validators";
 import { createNotification } from "./notifications";
 import { postLedgerEntry } from "./ledger";
 import { buildCursorPage, buildOffsetPage, clampPageSize, MAX_COUNT_SCAN } from "./lib/pagination";
+import { withRateLimit } from "./rateLimit";
 
 const DEPOSIT_CODE_PREFIX = "ABAY";
 const DEPOSIT_CODE_LENGTH = 6;
@@ -33,11 +39,22 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const player = await requirePlayer(ctx);
 
-    if (args.amount < MIN_DEPOSIT) {
+    if (!Number.isFinite(args.amount) || args.amount < MIN_DEPOSIT) {
       throw new Error(`Minimum deposit is ${MIN_DEPOSIT} ETB`);
     }
 
     const method = args.paymentMethod ?? "telebirr";
+
+    const existingWallet = await ctx.db
+      .query("wallets")
+      .withIndex("by_userId", (q) => q.eq("userId", player._id))
+      .unique();
+    if (existingWallet?.status === "frozen") {
+      throw new Error("wallet-frozen");
+    }
+    if (existingWallet?.depositsRestricted) {
+      throw new Error("deposits-restricted");
+    }
 
     const cleanRef = args.transactionReference?.trim();
     if (cleanRef) {
@@ -70,10 +87,7 @@ export const create = mutation({
       }
     }
 
-    let wallet = await ctx.db
-      .query("wallets")
-      .withIndex("by_userId", (q) => q.eq("userId", player._id))
-      .unique();
+    let wallet = existingWallet;
 
     if (!wallet) {
       const now = Date.now();
@@ -147,12 +161,42 @@ export const uploadScreenshot = mutation({
     const deposit = await ctx.db.get(args.depositId);
     if (!deposit) throw new Error("deposit-not-found");
     if (deposit.userId !== player._id) throw new Error("unauthorized-deposit");
+    if (deposit.status !== "pending" && deposit.status !== "pending_review") {
+      throw new Error("deposit-not-pending");
+    }
 
-    const patchData: Record<string, any> = {};
+    const patchData: Partial<Doc<"deposits">> = {};
     if (args.storageId) patchData.screenshotId = args.storageId;
-    if (args.senderInfo !== undefined) patchData.senderInfo = args.senderInfo.trim() || undefined;
+    if (args.senderInfo !== undefined) {
+      patchData.senderInfo = args.senderInfo.trim() || undefined;
+    }
     if (args.transactionReference !== undefined) {
-      patchData.transactionReference = args.transactionReference.trim() || undefined;
+      const cleanRef = args.transactionReference.trim();
+      if (
+        deposit.verificationMethod === "verify_et" &&
+        deposit.transactionReference &&
+        cleanRef !== deposit.transactionReference
+      ) {
+        throw new Error("cannot-modify-verify-et-reference");
+      }
+      if (cleanRef && cleanRef !== deposit.transactionReference) {
+        const refMatches = await ctx.db
+          .query("deposits")
+          .withIndex("by_transactionReference", (q) => q.eq("transactionReference", cleanRef))
+          .collect();
+        const used = refMatches.find(
+          (d) =>
+            d._id !== deposit._id &&
+            (d.status === "approved" ||
+              d.status === "credited" ||
+              d.status === "pending" ||
+              d.status === "pending_review"),
+        );
+        if (used) {
+          throw new Error("duplicate-reference");
+        }
+      }
+      patchData.transactionReference = cleanRef || undefined;
     }
 
     if (Object.keys(patchData).length > 0) {
@@ -239,6 +283,37 @@ export const approve = mutation({
   },
 });
 
+export const prepareVerifyEtCheck = mutation({
+  args: {
+    depositId: v.id("deposits"),
+  },
+  handler: async (ctx, args) => {
+    const player = await requirePlayer(ctx);
+    const deposit = await ctx.db.get(args.depositId);
+    if (!deposit) throw new Error("deposit-not-found");
+    if (deposit.userId !== player._id) throw new Error("unauthorized-deposit");
+
+    if (deposit.status === "approved" || deposit.status === "credited") {
+      return { alreadyCredited: true, amount: deposit.amount };
+    }
+    if (deposit.status !== "pending" && deposit.status !== "pending_review") {
+      throw new Error("deposit-not-pending");
+    }
+
+    const wallet = await ctx.db.get(deposit.walletId);
+    if (!wallet) throw new Error("wallet-not-found");
+    if (wallet.status === "frozen") throw new Error("wallet-frozen");
+    if (wallet.depositsRestricted) throw new Error("deposits-restricted");
+
+    await withRateLimit(ctx, player._id, "verify_et", {
+      limit: 10,
+      windowMs: 60_000,
+    });
+
+    return { alreadyCredited: false, amount: deposit.amount };
+  },
+});
+
 export const autoCreditVerifyEt = mutation({
   args: {
     depositId: v.id("deposits"),
@@ -252,15 +327,15 @@ export const autoCreditVerifyEt = mutation({
     clerkUserId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertValidServerSecret(args.webhookSecret, [
+      "VERIFY_ET_WEBHOOK_SECRET",
+      "EVE_SERVER_SECRET",
+    ]);
+
     const deposit = await ctx.db.get(args.depositId);
     if (!deposit) throw new Error("deposit-not-found");
 
-    const serverSecret =
-      process.env.VERIFY_ET_WEBHOOK_SECRET || process.env.EVE_SERVER_SECRET;
-    const isServerCall =
-      args.webhookSecret && serverSecret && args.webhookSecret === serverSecret;
-
-    if (isServerCall && args.clerkUserId) {
+    if (args.clerkUserId) {
       const player = await ctx.db
         .query("players")
         .withIndex("by_clerkId", (q) => q.eq("clerkId", args.clerkUserId!))
@@ -268,9 +343,6 @@ export const autoCreditVerifyEt = mutation({
       if (!player || deposit.userId !== player._id) {
         throw new Error("unauthorized-deposit");
       }
-    } else if (!isServerCall) {
-      const player = await requirePlayer(ctx);
-      if (deposit.userId !== player._id) throw new Error("unauthorized-deposit");
     }
 
     if (deposit.status === "approved" || deposit.status === "credited") {
@@ -300,14 +372,19 @@ export const autoCreditVerifyEt = mutation({
     }
 
     // Strict exact amount check
+    if (!Number.isFinite(args.verifiedAmount) || args.verifiedAmount <= 0) {
+      throw new Error("deposit-amount-mismatch");
+    }
     const expectedSantims = Math.round(deposit.amount * 100);
     const verifiedSantims = Math.round(args.verifiedAmount * 100);
-    if (expectedSantims !== verifiedSantims || verifiedSantims <= 0) {
+    if (expectedSantims !== verifiedSantims || expectedSantims <= 0) {
       throw new Error("deposit-amount-mismatch");
     }
 
     const wallet = await ctx.db.get(deposit.walletId);
     if (!wallet) throw new Error("wallet-not-found");
+    if (wallet.status === "frozen") throw new Error("wallet-frozen");
+    if (wallet.depositsRestricted) throw new Error("deposits-restricted");
 
     const now = Date.now();
     const currentSantims =
@@ -381,11 +458,10 @@ export const creditVerifyEtWebhook = mutation({
     webhookSecret: v.string(),
   },
   handler: async (ctx, args) => {
-    const serverSecret =
-      process.env.VERIFY_ET_WEBHOOK_SECRET || process.env.EVE_SERVER_SECRET;
-    if (!serverSecret || args.webhookSecret !== serverSecret) {
-      throw new Error("unauthorized-webhook");
-    }
+    assertValidServerSecret(args.webhookSecret, [
+      "VERIFY_ET_WEBHOOK_SECRET",
+      "EVE_SERVER_SECRET",
+    ]);
 
     const cleanRef = args.transactionReference.trim();
     if (!cleanRef) return { success: false, reason: "missing-reference" };
@@ -394,22 +470,38 @@ export const creditVerifyEtWebhook = mutation({
       .query("deposits")
       .withIndex("by_transactionReference", (q) => q.eq("transactionReference", cleanRef))
       .collect();
+    const credited = refMatches.find(
+      (d) => d.status === "approved" || d.status === "credited",
+    );
     const deposit =
       refMatches.find(
         (d) => d.status === "pending" || d.status === "pending_review",
       ) ?? null;
 
+    if (credited) {
+      if (!deposit) {
+        return { success: true, alreadyCredited: true, depositId: credited._id };
+      }
+      return { success: false, reason: "duplicate-reference" };
+    }
+
     if (!deposit) return { success: false, reason: "deposit-not-found" };
 
     // Strict amount check
+    if (!Number.isFinite(args.verifiedAmount) || args.verifiedAmount <= 0) {
+      return { success: false, reason: "deposit-amount-mismatch" };
+    }
     const expectedSantims = Math.round(deposit.amount * 100);
     const verifiedSantims = Math.round(args.verifiedAmount * 100);
-    if (expectedSantims !== verifiedSantims) {
+    if (expectedSantims !== verifiedSantims || expectedSantims <= 0) {
       return { success: false, reason: "deposit-amount-mismatch" };
     }
 
     const wallet = await ctx.db.get(deposit.walletId);
     if (!wallet) return { success: false, reason: "wallet-not-found" };
+    if (wallet.status === "frozen" || wallet.depositsRestricted) {
+      return { success: false, reason: "wallet-restricted" };
+    }
 
     const now = Date.now();
     const currentSantims =

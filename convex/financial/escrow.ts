@@ -1,7 +1,7 @@
 // convex/financial/escrow.ts — Match escrow lock, refund, and settlement engine
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "../_generated/server";
-import { requirePlayer } from "../lib/auth";
+import { requirePlayer, resolvePlatformCommissionPlayer } from "../lib/auth";
 import { postLedgerEntry } from "../ledger";
 import { calculateMatchSettlement } from "../lib/money";
 import type { Id } from "../_generated/dataModel";
@@ -9,7 +9,7 @@ import type { Id } from "../_generated/dataModel";
 /**
  * Atomically reserve a match stake from available to locked balance.
  */
-export const lockMatchStake = mutation({
+export const lockMatchStake = internalMutation({
   args: {
     stakeSantims: v.number(),
     referenceId: v.string(), // queue entry or challenge ID
@@ -74,7 +74,7 @@ export const lockMatchStake = mutation({
 /**
  * Refund a locked match stake back to available balance (queue leave, challenge decline, draw).
  */
-export const refundMatchStake = mutation({
+export const refundMatchStake = internalMutation({
   args: {
     userId: v.id("players"),
     stakeSantims: v.number(),
@@ -312,21 +312,11 @@ export const settleMatchEscrow = internalMutation({
         createdAt: now,
       });
 
-      // Find admin to credit commission
-      const adminClerkId = process.env.ADMIN_CLERK_ID;
-      let adminPlayer = adminClerkId
-        ? await ctx.db
-            .query("players")
-            .withIndex("by_clerkId", (q) => q.eq("clerkId", adminClerkId))
-            .unique()
-        : null;
-
-      if (!adminPlayer) {
-        adminPlayer = await ctx.db.query("players").order("asc").first();
-      }
+      // Credit platform owner/admin wallet strictly (never fall back to arbitrary first player)
+      const adminPlayer = await resolvePlatformCommissionPlayer(ctx);
 
       if (adminPlayer) {
-        let adminWallet = await ctx.db
+        const adminWallet = await ctx.db
           .query("wallets")
           .withIndex("by_userId", (q) => q.eq("userId", adminPlayer._id))
           .unique();

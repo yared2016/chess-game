@@ -16,10 +16,9 @@ import { toast } from "sonner";
 export function ChapaPaymentHistory() {
   const { isAuthenticated } = useConvexAuth();
   const pagination = useCursorPagination("chapa-payments");
-  const queryFn = api.chapaPayments?.myPaymentsPaginated as any;
   const paymentsPage = useQuery(
-    queryFn ?? "skip",
-    isAuthenticated && queryFn
+    api.chapaPayments.myPaymentsPaginated,
+    isAuthenticated
       ? { cursor: pagination.cursor, page: pagination.page, pageSize: 10 }
       : "skip"
   );
@@ -45,7 +44,7 @@ export function ChapaPaymentHistory() {
       </div>
 
       <div className="divide-y divide-border/60">
-        {payments.map((payment: any) => {
+        {payments.map((payment) => {
           const isSuccess = payment.status === "success";
           const isPending = payment.status === "pending";
           const isFailed = payment.status === "failed" || payment.status === "cancelled";

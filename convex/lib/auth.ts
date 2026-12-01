@@ -58,10 +58,8 @@ export const ALL_ADMIN_PERMISSIONS: AdminPermission[] = [
   "system_governance",
 ];
 
-export const OWNER_EMAILS = new Set(["yaredusk@gmail.com", "yaredusk0@gmail.com"]);
-export const ADMIN_EMAILS = new Set(["yaredusk@gmail.com", "yaredusk0@gmail.com"]);
-
-export const DEFAULT_OWNER_CLERK_ID = "user_3JfrI7CJEW9GIMo1UsEAvK9M0Ki";
+export const OWNER_EMAILS = new Set<string>();
+export const ADMIN_EMAILS = new Set<string>();
 
 export interface AdminPrincipal {
   identity: UserIdentity;
@@ -80,9 +78,14 @@ function normalizedEmail(identity: UserIdentity): string {
 }
 
 export function getConfiguredOwnerEmails(): Set<string> {
-  const emails = new Set<string>(OWNER_EMAILS);
-  const envOwnerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
-  if (envOwnerEmail) emails.add(envOwnerEmail);
+  const emails = new Set<string>();
+  const singleOwnerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  if (singleOwnerEmail) emails.add(singleOwnerEmail);
+  const multiOwnerEmails = process.env.OWNER_EMAILS ?? "";
+  for (const part of multiOwnerEmails.split(",")) {
+    const cleaned = part.trim().toLowerCase();
+    if (cleaned) emails.add(cleaned);
+  }
   return emails;
 }
 
@@ -102,7 +105,7 @@ export async function getOwnerClerkId(ctx: AnyCtx): Promise<string | null> {
   if (systemConfig?.owner_identity) {
     return systemConfig.owner_identity;
   }
-  return process.env.OWNER_CLERK_ID || process.env.ADMIN_CLERK_ID || DEFAULT_OWNER_CLERK_ID;
+  return process.env.OWNER_CLERK_ID?.trim() || process.env.ADMIN_CLERK_ID?.trim() || null;
 }
 
 async function lookupStaffAccount(
@@ -138,9 +141,9 @@ export async function resolvePortalPrincipal(ctx: AnyCtx): Promise<AdminPrincipa
     lookupStaffAccount(ctx, identity),
     playerForIdentity(ctx, identity),
   ]);
-  const ownerClerkId =
-    systemConfig?.owner_identity ??
-    (process.env.OWNER_CLERK_ID || process.env.ADMIN_CLERK_ID || DEFAULT_OWNER_CLERK_ID);
+  const configuredClerkId =
+    process.env.OWNER_CLERK_ID?.trim() || process.env.ADMIN_CLERK_ID?.trim() || null;
+  const ownerClerkId = systemConfig?.owner_identity ?? configuredClerkId;
   const legacyPlayerAny = legacyPlayer as (Doc<"players"> & { adminRole?: string }) | null;
 
   const envOwnerMatch =
@@ -302,4 +305,98 @@ export async function requireAdmin(ctx: AnyCtx): Promise<AdminPrincipal> {
     throw new Error("unauthorized-admin");
   }
   return principal;
+}
+
+/**
+ * Pure synchronous constant-time string comparison safe inside Convex V8 isolates.
+ */
+export function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i++) {
+    const codeA = i < a.length ? a.charCodeAt(i) : 0;
+    const codeB = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= codeA ^ codeB;
+  }
+  return diff === 0;
+}
+
+/**
+ * Enforces that a server-to-Convex mutation was called with an expected configured secret.
+ * Fails closed when no secret env var is set or when the caller does not present a match.
+ */
+export function assertValidServerSecret(
+  providedSecret: string | undefined | null,
+  envNames: readonly string[],
+): string {
+  const configuredSecrets = envNames
+    .map((name) => process.env[name]?.trim() ?? "")
+    .filter((val) => val.length > 0);
+
+  if (configuredSecrets.length === 0) {
+    throw new Error("server-secret-not-configured");
+  }
+
+  const candidate = providedSecret?.trim() ?? "";
+  if (!candidate) {
+    throw new Error("unauthorized-server-call");
+  }
+
+  for (const expected of configuredSecrets) {
+    if (constantTimeEqual(candidate, expected)) {
+      return candidate;
+    }
+  }
+
+  throw new Error("unauthorized-server-call");
+}
+
+/**
+ * Resolves the authoritative platform owner/admin player record for commission attribution.
+ * Never falls back to an arbitrary first player in the database.
+ */
+export async function resolvePlatformCommissionPlayer(
+  ctx: AnyCtx,
+): Promise<Doc<"players"> | null> {
+  const candidateClerkIds = [
+    process.env.OWNER_CLERK_ID?.trim(),
+    process.env.ADMIN_CLERK_ID?.trim(),
+  ].filter((id): id is string => Boolean(id));
+
+  for (const clerkId of candidateClerkIds) {
+    const player = await ctx.db
+      .query("players")
+      .withIndex("by_clerkId", (q) => q.eq("clerkId", clerkId))
+      .unique();
+    if (player) return player;
+  }
+
+  try {
+    const staffOwners = await ctx.db
+      .query("staffAccounts")
+      .withIndex("by_role", (q) => q.eq("role", "owner"))
+      .take(10);
+    for (const staff of staffOwners) {
+      if (!staff.isActive) continue;
+      const player = await ctx.db
+        .query("players")
+        .withIndex("by_clerkId", (q) => q.eq("clerkId", staff.clerkId))
+        .unique();
+      if (player) return player;
+    }
+  } catch {
+    // staffAccounts lookup unavailable
+  }
+
+  const systemConfig = await loadDefaultSystemConfig(ctx);
+  if (systemConfig?.owner_identity) {
+    const ownerPlayer = await ctx.db
+      .query("players")
+      .withIndex("by_clerkId", (q) => q.eq("clerkId", systemConfig.owner_identity!))
+      .unique();
+    if (ownerPlayer) return ownerPlayer;
+  }
+
+  return null;
 }

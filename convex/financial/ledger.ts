@@ -120,7 +120,9 @@ export async function postJournalTransaction(
     } else if (posting.direction === "credit") {
       totalCredits += posting.amountSantims;
     } else {
-      throw new Error(`ERR_INVALID_DIRECTION: Invalid posting direction ${(posting as any).direction}`);
+      throw new Error(
+        `ERR_INVALID_DIRECTION: Invalid posting direction ${String((posting as { direction: unknown }).direction)}`,
+      );
     }
   }
 

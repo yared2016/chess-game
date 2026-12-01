@@ -1,11 +1,5 @@
-import type { Metadata } from "next";
 import { LegalSubNav } from "@/components/legal/legal-sub-nav";
 import { LandingFooter } from "@/components/landing/landing-footer";
-
-export const metadata: Metadata = {
-  title: "Legal & Governance Portal | Abay Chess",
-  description: "Official legal documents, terms of service, privacy policy, and payment guarantees for Abay Chess.",
-};
 
 export default function LegalLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -14,9 +8,9 @@ export default function LegalLayout({ children }: { children: React.ReactNode })
       <LegalSubNav />
 
       {/* Main Content Area */}
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
+      <div className="flex-1 mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
         {children}
-      </main>
+      </div>
 
       {/* Footer */}
       <LandingFooter />

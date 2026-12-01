@@ -223,9 +223,10 @@ describe("complete-profile & username availability", () => {
       expect(profile?.displayName).toBe("Bob Player");
 
       // Explicitly check that private contact/identity fields are never exposed
-      expect((profile as any).phoneNumber).toBeUndefined();
-      expect((profile as any).email).toBeUndefined();
-      expect((profile as any).clerkId).toBeUndefined();
+      const profileRecord = profile as unknown as Record<string, unknown>;
+      expect(profileRecord.phoneNumber).toBeUndefined();
+      expect(profileRecord.email).toBeUndefined();
+      expect(profileRecord.clerkId).toBeUndefined();
     });
   });
 });

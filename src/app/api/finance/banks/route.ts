@@ -9,9 +9,10 @@ export async function GET(): Promise<Response> {
     const banks = await provider.getSupportedBanks();
     const isTestMode =
       process.env.CHAPA_MODE === "test" ||
-      (process.env.CHAPA_SECRET_KEY || "CHASECK_TEST-").startsWith("CHASECK_TEST-");
+      (process.env.CHAPA_SECRET_KEY || "").startsWith("CHASECK_TEST-");
     return Response.json({ banks, isTestMode });
-  } catch (err: any) {
-    return Response.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error("[Finance Banks] Error:", err);
+    return Response.json({ error: "Failed to fetch banks" }, { status: 500 });
   }
 }

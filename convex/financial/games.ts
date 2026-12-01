@@ -4,7 +4,7 @@
 import { v } from "convex/values";
 import { mutation, query, internalMutation } from "../_generated/server";
 import { requirePlayer } from "../lib/auth";
-import { postJournalTransaction } from "./ledger";
+import { postJournalTransaction, type JournalPostingInput } from "./ledger";
 import { calculateSolvencyMetrics } from "./solvency";
 import type { Id } from "../_generated/dataModel";
 
@@ -14,7 +14,7 @@ import type { Id } from "../_generated/dataModel";
  * Verifies availableSantims >= stakeSantims (RB-09).
  * Idempotent per player and match (RB-03).
  */
-export const lockMatchStakeCanonical = mutation({
+export const lockMatchStakeCanonical = internalMutation({
   args: {
     gameId: v.id("games"),
     stakeSantims: v.int64(),
@@ -140,7 +140,7 @@ export const lockMatchStakeCanonical = mutation({
  * Debits (2S) === Credits (2S).
  * Concurrency guard: escrowSettled check prevents double settlement (RB-08).
  */
-export const settleMatchWinCanonical = mutation({
+export const settleMatchWinCanonical = internalMutation({
   args: {
     gameId: v.id("games"),
     winnerId: v.id("players"),
@@ -279,7 +279,7 @@ export const settleMatchWinCanonical = mutation({
  *   Credit 2010 (Black refund): S
  * Debits (2S) === Credits (2S). Commission = 0.
  */
-export const settleMatchOrganicDrawCanonical = mutation({
+export const settleMatchOrganicDrawCanonical = internalMutation({
   args: {
     gameId: v.id("games"),
     whiteId: v.id("players"),
@@ -391,12 +391,11 @@ export const settleMatchOrganicDrawCanonical = mutation({
 });
 
 /**
- * TSK-604: Mutual accepted draw policy (GUARDRAIL OD-09).
- * Unratified Owner Decision OD-09: Mutual draw commission proposals (5% or 2.5%) are BLOCKED.
- * Until Owner ratification, mutual accepted draws fall back to 100% full refund with 0% rake (RB-07).
- * Any attempt to deduct commission on a mutual draw throws ERR_MUTUAL_DRAW_RAKE_BLOCKED.
+ * Approved Mutual Draw settlement policy (Gate A1):
+ * Each player receives 95% of their original stake (5% fee per stake).
+ * Total platform commission = 10% of one original stake.
  */
-export const settleMatchMutualDrawCanonical = mutation({
+export const settleMatchMutualDrawCanonical = internalMutation({
   args: {
     gameId: v.id("games"),
     whiteId: v.id("players"),
@@ -405,18 +404,6 @@ export const settleMatchMutualDrawCanonical = mutation({
     requestedAlternative: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    // GUARDRAIL OD-09: Rake deduction on mutual draw is strictly blocked
-    if (
-      args.requestedAlternative &&
-      args.requestedAlternative !== "100_percent_refund" &&
-      args.requestedAlternative !== "fallback_full_refund"
-    ) {
-      throw new Error(
-        `ERR_MUTUAL_DRAW_RAKE_BLOCKED: Mutual accepted draw rake is blocked under Guardrail OD-09 pending Owner ratification. Fallback to 100% refund applied.`
-      );
-    }
-
-    // Execute approved fallback: 100% refund to both players (0% rake)
     const game = await ctx.db.get(args.gameId);
     if (!game) {
       throw new Error("game-not-found");
@@ -432,47 +419,60 @@ export const settleMatchMutualDrawCanonical = mutation({
 
     const now = Date.now();
     const totalPotSantims = args.stakeSantims * BigInt(2);
+    const perPlayerFeeSantims = (args.stakeSantims * BigInt(500)) / BigInt(10000);
+    const refundPerPlayerSantims = args.stakeSantims - perPlayerFeeSantims;
+    const totalCommissionSantims = perPlayerFeeSantims * BigInt(2);
     const idempotencyKey = `match_draw_mutual_${args.gameId}`;
+
+    const postings: JournalPostingInput[] = [
+      {
+        accountNumber: "2020",
+        direction: "debit",
+        amountSantims: args.stakeSantims,
+        playerId: args.whiteId,
+      },
+      {
+        accountNumber: "2020",
+        direction: "debit",
+        amountSantims: args.stakeSantims,
+        playerId: args.blackId,
+      },
+      {
+        accountNumber: "2010",
+        direction: "credit",
+        amountSantims: refundPerPlayerSantims,
+        playerId: args.whiteId,
+      },
+      {
+        accountNumber: "2010",
+        direction: "credit",
+        amountSantims: refundPerPlayerSantims,
+        playerId: args.blackId,
+      },
+    ];
+
+    if (totalCommissionSantims > BigInt(0)) {
+      postings.push({
+        accountNumber: "4010",
+        direction: "credit",
+        amountSantims: totalCommissionSantims,
+      });
+    }
 
     const journalResult = await postJournalTransaction(ctx, {
       idempotencyKey,
       transactionType: "match_draw_refund",
       referenceType: "game",
       referenceId: String(args.gameId),
-      description: `Mutual accepted draw fallback 100% refund (OD-09 Guardrail, 0% rake) for game ${args.gameId}`,
-      postings: [
-        {
-          accountNumber: "2020",
-          direction: "debit",
-          amountSantims: args.stakeSantims,
-          playerId: args.whiteId,
-        },
-        {
-          accountNumber: "2020",
-          direction: "debit",
-          amountSantims: args.stakeSantims,
-          playerId: args.blackId,
-        },
-        {
-          accountNumber: "2010",
-          direction: "credit",
-          amountSantims: args.stakeSantims,
-          playerId: args.whiteId,
-        },
-        {
-          accountNumber: "2010",
-          direction: "credit",
-          amountSantims: args.stakeSantims,
-          playerId: args.blackId,
-        },
-      ],
-      postedBy: "system:settle_mutual_draw_od09",
+      description: `Approved mutual draw settlement (95% each player, 5% per stake = 10% of one stake commission) for game ${args.gameId}`,
+      postings,
+      postedBy: "system:settle_mutual_draw",
       now,
     });
 
     await ctx.db.patch(game._id, {
       escrowSettled: true,
-      commissionSantims: BigInt(0),
+      commissionSantims: totalCommissionSantims,
       escrowTotalSantims: totalPotSantims,
       settlementTransactionId: journalResult.txId,
       endedAt: now,
@@ -488,7 +488,7 @@ export const settleMatchMutualDrawCanonical = mutation({
         const avail = BigInt(pWallet.availableSantims ?? Math.round(pWallet.availableBalance * 100));
         const locked = BigInt(pWallet.lockedSantims ?? Math.round(pWallet.lockedBalance * 100));
         const newLocked = locked >= args.stakeSantims ? locked - args.stakeSantims : BigInt(0);
-        const newAvail = avail + args.stakeSantims;
+        const newAvail = avail + refundPerPlayerSantims;
         await ctx.db.patch(pWallet._id, {
           availableSantims: Number(newAvail),
           availableBalance: Number(newAvail) / 100,
@@ -502,9 +502,8 @@ export const settleMatchMutualDrawCanonical = mutation({
     return {
       success: true,
       txId: journalResult.txId,
-      refundPerPlayerSantims: args.stakeSantims,
-      commissionSantims: BigInt(0),
-      guardrailNotice: "OD-09_MUTUAL_DRAW_RAKE_BLOCKED_FALLBACK_APPLIED",
+      refundPerPlayerSantims,
+      commissionSantims: totalCommissionSantims,
     };
   },
 });
@@ -513,7 +512,7 @@ export const settleMatchMutualDrawCanonical = mutation({
  * Refund locked match stake before match commences (e.g. queue leave, challenge decline).
  * Unwinds reservation: Debit 2020, Credit 2010.
  */
-export const refundMatchStakeBeforeStartCanonical = mutation({
+export const refundMatchStakeBeforeStartCanonical = internalMutation({
   args: {
     gameId: v.id("games"),
     playerId: v.id("players"),

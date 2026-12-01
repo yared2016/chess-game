@@ -1,6 +1,6 @@
 // convex/players.ts — FR-1…FR-5, FR-15, FR-21e/j/k/l, FR-31
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import {
@@ -373,7 +373,7 @@ export const completeProfile = mutation({
       phoneNumber: cleanPhone,
       fullName: fullName ?? player.fullName,
       telebirrNumber: cleanTelebirr ?? player.telebirrNumber,
-      cbeBirrNumber: cleanCbeBirr ?? (player as any).cbeBirrNumber,
+      cbeBirrNumber: cleanCbeBirr ?? player.cbeBirrNumber,
       bankCode: cleanBankAcc ? (args.bankCode ?? "cbe") : player.bankCode,
       bankName: cleanBankAcc ? (args.bankName ?? "Commercial Bank of Ethiopia (CBE)") : player.bankName,
       bankAccountNumber: cleanBankAcc ?? player.bankAccountNumber,
@@ -443,7 +443,7 @@ export const updatePayoutSettings = mutation({
     await ctx.db.patch("players", player._id, {
       fullName: fullName ?? player.fullName,
       telebirrNumber: cleanTelebirr ?? player.telebirrNumber,
-      cbeBirrNumber: cleanCbeBirr ?? (player as any).cbeBirrNumber,
+      cbeBirrNumber: cleanCbeBirr ?? player.cbeBirrNumber,
       bankCode: cleanBankAcc ? (args.bankCode ?? "cbe") : player.bankCode,
       bankName: cleanBankAcc ? (args.bankName ?? "Commercial Bank of Ethiopia (CBE)") : player.bankName,
       bankAccountNumber: cleanBankAcc ?? player.bankAccountNumber,
@@ -556,21 +556,18 @@ export const clearRoomImage = mutation({
   },
 });
 
-export const setupOwnerAccount = mutation({
+export const setupOwnerAccount = internalMutation({
   args: {},
   returns: v.string(),
   handler: async (ctx) => {
-    const ownerEmailGroups = await Promise.all([
-      ctx.db
-        .query("players")
-        .withIndex("by_email", (q) => q.eq("email", "yaredusk@gmail.com"))
-        .collect(),
-      ctx.db
-        .query("players")
-        .withIndex("by_email", (q) => q.eq("email", "yaredusk0@gmail.com"))
-        .collect(),
-    ]);
-    const targets = ownerEmailGroups.flat();
+    const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+    if (!ownerEmail) {
+      return "OWNER_EMAIL not configured";
+    }
+    const targets = await ctx.db
+      .query("players")
+      .withIndex("by_email", (q) => q.eq("email", ownerEmail))
+      .collect();
     const now = Date.now();
     for (const player of targets) {
       await ctx.db.patch(player._id, {
@@ -584,18 +581,23 @@ export const setupOwnerAccount = mutation({
         updatedAt: now,
       });
       try {
-        const systemConfig = await (ctx.db as any)
+        const systemConfig = await ctx.db
           .query("systemConfig")
-          .withIndex("by_key", (q: any) => q.eq("key", "system"))
+          .withIndex("by_key", (q) => q.eq("key", "system"))
           .first();
         if (systemConfig) {
-          await (ctx.db as any).patch(systemConfig._id, {
+          await ctx.db.patch(systemConfig._id, {
             owner_identity: player.clerkId,
+            updatedAt: now,
           });
         } else {
-          await (ctx.db as any).insert("systemConfig", {
+          await ctx.db.insert("systemConfig", {
             key: "system",
             owner_identity: player.clerkId,
+            solvency_coverage_multiplier_bps: 10500,
+            operating_buffer_santims: BigInt(100_000),
+            maintenance_mode: false,
+            updatedAt: now,
           });
         }
       } catch {}

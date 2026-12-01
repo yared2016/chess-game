@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   LayoutDashboard,
   Landmark,
@@ -38,6 +38,16 @@ export function AdminPortal({ session }: AdminPortalProps) {
 
   const kpis = useQuery(api.admin.getPlatformKpis, {});
   const pendingDeposits = useQuery(api.deposits.listAdminDeposits, { status: "pending", limit: 50 });
+  const logPiiAccess = useMutation(api.staff.logPiiAccess);
+
+  const handleTogglePii = async () => {
+    const nextUnmask = !unmaskedPii;
+    await logPiiAccess({
+      unmask: nextUnmask,
+      context: `Admin portal tab=${activeTab}`,
+    });
+    setUnmaskedPii(nextUnmask);
+  };
 
   const financePendingCount =
     (pendingDeposits?.length ?? 0) + (kpis?.pendingActions.pendingWithdrawals ?? 0);
@@ -88,14 +98,16 @@ export function AdminPortal({ session }: AdminPortalProps) {
           <AdminOverviewSection
             onNavigate={setActiveTab}
             unmaskedPii={unmaskedPii}
-            onTogglePii={() => setUnmaskedPii((v) => !v)}
+            onTogglePii={handleTogglePii}
+            kpis={kpis ?? null}
+            pendingDeposits={pendingDeposits ?? null}
           />
         )}
 
         {activeTab === "finance" && (
           <AdminFinanceOpsSection
             unmaskedPii={unmaskedPii}
-            onTogglePii={() => setUnmaskedPii((v) => !v)}
+            onTogglePii={handleTogglePii}
             onInspectPlayer={(playerId) => setSelectedPlayerId(playerId)}
           />
         )}

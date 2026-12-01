@@ -8,6 +8,7 @@ import {
   DEFAULT_STAFF_PERMISSIONS,
   isStaffOrOwnerIdentity,
   playerForIdentity,
+  requireAdmin,
   requireOwner,
   resolvePortalPrincipal,
 } from "./lib/auth";
@@ -486,7 +487,7 @@ export const updatePaymentChannelConfig = mutation({
 
     // Preserve OD-04 protection on CBE Birr
     if (args.channelKey === "cbe_birr" && args.status === "active") {
-      throw new Error("ERR_OD04_CBE_BIRR_DISABLED: CBE Birr remains disabled per OD-04.");
+      throw new Error("ERR_OD04_CBE_BIRR_DISABLED");
     }
 
     const now = Date.now();
@@ -627,6 +628,49 @@ export const listAuditLogsPaginated = query({
       continueCursor: pageResult.isDone ? null : pageResult.continueCursor,
       isDone: pageResult.isDone,
     });
+  },
+});
+
+export const logPiiAccess = mutation({
+  args: {
+    context: v.optional(v.string()),
+    unmask: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const principal = await requireAdmin(ctx);
+    const now = Date.now();
+    const reason =
+      args.context?.trim() ||
+      (args.unmask
+        ? "Staff admin unmasked player payment PII"
+        : "Staff admin masked player payment PII");
+
+    if (args.unmask) {
+      await ctx.db.insert("financialAuditLogs", {
+        adminId: principal._id,
+        adminClerkId: principal.clerkId,
+        action: "view_pii",
+        reason,
+        metadata: JSON.stringify({
+          role: principal.role,
+          staffAccountId: principal.staffAccountId ?? null,
+        }),
+        createdAt: now,
+      });
+
+      await ctx.db.insert("auditLogs", {
+        auditId: `audit_pii_${now}_${principal.clerkId.slice(-6)}`,
+        actorId: principal.clerkId,
+        actorRole: principal.role,
+        action: "view_pii",
+        resourceType: "pii_reveal",
+        resourceId: "admin_finance_session",
+        newState: JSON.stringify({ unmask: true, reason }),
+        timestamp: now,
+      });
+    }
+
+    return { ok: true, unmasked: args.unmask, loggedAt: now };
   },
 });
 

@@ -39,11 +39,12 @@ export const getWalletOverview = query({
     const lockedSantims =
       wallet?.lockedSantims ?? Math.round((wallet?.lockedBalance ?? 0) * 100);
 
-    // Fetch all immutable ledger entries for lifetime aggregation
+    // Fetch bounded ledger entries for lifetime aggregation
     const ledger = await ctx.db
       .query("financialLedger")
       .withIndex("by_userId", (q) => q.eq("userId", player._id))
-      .collect();
+      .order("desc")
+      .take(MAX_COUNT_SCAN);
 
     let totalDepositedSantims = 0;
     let totalWithdrawnSantims = 0;
@@ -143,7 +144,7 @@ export const getPeriodAnalytics = query({
       };
     }
 
-    // Query ledger within time window using composite index
+    // Query ledger within time window using composite index (bounded)
     const entries = await ctx.db
       .query("financialLedger")
       .withIndex("by_userId_and_createdAt", (q) =>
@@ -152,7 +153,7 @@ export const getPeriodAnalytics = query({
           .gte("createdAt", args.startTimestamp)
           .lte("createdAt", args.endTimestamp)
       )
-      .collect();
+      .take(MAX_COUNT_SCAN);
 
     let matchWinningsSantims = 0;
     let matchEntriesSantims = 0;
@@ -284,7 +285,7 @@ export const getTransactions = query({
     const limit = args.limit ?? 100;
 
     // Fetch user ledger entries
-    let q = ctx.db
+    const q = ctx.db
       .query("financialLedger")
       .withIndex("by_userId", (query) => query.eq("userId", player._id))
       .order("desc");

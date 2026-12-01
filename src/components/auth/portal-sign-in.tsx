@@ -63,6 +63,7 @@ function PortalSignedInStatus({
 }) {
   const router = useRouter();
   const { isConvexAuth, session } = usePortalSessionQuery();
+  const [stalled, setStalled] = useState(false);
   const isOwnerPortal = portal === "owner";
   const targetRoute = isOwnerPortal ? "/owner" : "/admin";
 
@@ -72,13 +73,62 @@ function PortalSignedInStatus({
       ? session.role === "owner"
       : session.role === "staff_admin" || session.role === "owner");
 
+  const isVerifying = !isConvexAuth || session === undefined || !session.authenticated;
+
   useEffect(() => {
     if (hasAccess) {
       router.replace(targetRoute);
     }
   }, [hasAccess, router, targetRoute]);
 
-  if (!isConvexAuth || session === undefined || !session.authenticated) {
+  useEffect(() => {
+    if (!isVerifying) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setStalled(true);
+    }, 8000);
+    return () => {
+      clearTimeout(timer);
+      queueMicrotask(() => setStalled(false));
+    };
+  }, [isVerifying]);
+
+  if (isVerifying) {
+    if (stalled) {
+      return (
+        <div className="rounded-2xl border border-border bg-card p-6 space-y-4 shadow-sm text-center">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-foreground">
+              Session verification timed out
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Could not reach the backend authorization session. Retry or sign out and sign in again.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 pt-1">
+            <Button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full gap-2"
+            >
+              <RefreshCw className="size-4" /> Retry verification
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onSwitchAccount}
+              disabled={signingOut}
+              className="w-full gap-2"
+            >
+              {signingOut ? <Loader2 className="size-4 animate-spin" /> : <LogOut className="size-4" />}
+              Sign out &amp; switch account
+            </Button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card p-10">
         <Loader2 className="size-6 animate-spin text-primary" />

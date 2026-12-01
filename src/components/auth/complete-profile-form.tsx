@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useConvexAuth, useQuery, useMutation } from "convex/react";
@@ -35,16 +35,12 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("+251");
 
-  // Optional Payout Details State: strictly Telebirr, CBE Bank, and CBE Birr
+  // Optional Payout Details State: Telebirr and CBE Bank Account
   const [showPayouts, setShowPayouts] = useState(false);
   const [telebirrSameAsPhone, setTelebirrSameAsPhone] = useState(true);
   const [customTelebirr, setCustomTelebirr] = useState("+251");
 
   const [bankAccountNumber, setBankAccountNumber] = useState<string>("");
-
-  const [cbeBirrEnabled, setCbeBirrEnabled] = useState(false);
-  const [cbeBirrSameAsPhone, setCbeBirrSameAsPhone] = useState(true);
-  const [customCbeBirr, setCustomCbeBirr] = useState("+251");
 
   // Validation & UI State
   const [acceptedPolicies, setAcceptedPolicies] = useState(false);
@@ -52,33 +48,27 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // Populate initial values once `me` loads
-  useEffect(() => {
-    if (me) {
-      if (me.profileCompleted || me.acceptedPoliciesAt) {
-        setAcceptedPolicies(true);
-      }
-      if (me.username && !username) setUsername(me.username);
-      if (me.displayName && !displayName) setDisplayName(me.displayName);
-      if (me.fullName && !fullName) setFullName(me.fullName);
-      if (me.phoneNumber && phoneNumber === "+251") setPhoneNumber(me.phoneNumber);
-      if (me.telebirrNumber) {
-        setCustomTelebirr(me.telebirrNumber);
-        setTelebirrSameAsPhone(me.telebirrNumber === me.phoneNumber);
-        setShowPayouts(true);
-      }
-      if (me.bankAccountNumber) {
-        setBankAccountNumber(me.bankAccountNumber);
-        setShowPayouts(true);
-      }
-      if ((me as any).cbeBirrNumber) {
-        setCustomCbeBirr((me as any).cbeBirrNumber);
-        setCbeBirrSameAsPhone((me as any).cbeBirrNumber === me.phoneNumber);
-        setCbeBirrEnabled(true);
-        setShowPayouts(true);
-      }
+  // Populate initial values once `me` loads (render-time state sync)
+  const [hydratedMeId, setHydratedMeId] = useState<string | null>(null);
+  if (me && hydratedMeId !== me._id) {
+    setHydratedMeId(me._id);
+    if (me.profileCompleted || me.acceptedPoliciesAt) {
+      setAcceptedPolicies(true);
     }
-  }, [me]);
+    if (me.username && !username) setUsername(me.username);
+    if (me.displayName && !displayName) setDisplayName(me.displayName);
+    if (me.fullName && !fullName) setFullName(me.fullName);
+    if (me.phoneNumber && phoneNumber === "+251") setPhoneNumber(me.phoneNumber);
+    if (me.telebirrNumber) {
+      setCustomTelebirr(me.telebirrNumber);
+      setTelebirrSameAsPhone(me.telebirrNumber === me.phoneNumber);
+      setShowPayouts(true);
+    }
+    if (me.bankAccountNumber) {
+      setBankAccountNumber(me.bankAccountNumber);
+      setShowPayouts(true);
+    }
+  }
 
   // Live username availability check
   const usernameQuery = useQuery(
@@ -102,16 +92,6 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
     effectiveTelebirrNumber === "+251" ||
     validatePhoneNumber(effectiveTelebirrNumber);
 
-  // Effective CBE Birr validity
-  const effectiveCbeBirrNumber = cbeBirrSameAsPhone
-    ? phoneNumber
-    : customCbeBirr.trim();
-  const isCbeBirrValid =
-    !cbeBirrEnabled ||
-    !effectiveCbeBirrNumber ||
-    effectiveCbeBirrNumber === "+251" ||
-    validatePhoneNumber(effectiveCbeBirrNumber);
-
   // CBE Account validity (optional, but if provided must be min 6 characters)
   const isCbeAccountValid =
     !bankAccountNumber.trim() || bankAccountNumber.trim().length >= 6;
@@ -124,7 +104,6 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
     isDisplayNameValid &&
     isFullNameValid &&
     isTelebirrValid &&
-    isCbeBirrValid &&
     isCbeAccountValid &&
     acceptedPolicies;
 
@@ -175,12 +154,6 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
       return;
     }
 
-    // 6. Validate CBE Birr if custom
-    if (cbeBirrEnabled && !cbeBirrSameAsPhone && customCbeBirr.trim() !== "+251" && !validatePhoneNumber(customCbeBirr)) {
-      setErrorMessage("Please enter a valid Ethiopian CBE Birr phone number (e.g. +251 912345678).");
-      return;
-    }
-
     startTransition(async () => {
       try {
         const cleanPhone = phoneNumber.trim().replace(/[\s\-()]/g, "");
@@ -194,23 +167,12 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
 
         const cleanBankAcc = bankAccountNumber.trim().replace(/\s+/g, "");
 
-        const finalCbeBirr = cbeBirrEnabled
-          ? cbeBirrSameAsPhone
-            ? isPhoneValid
-              ? cleanPhone
-              : undefined
-            : validatePhoneNumber(customCbeBirr)
-            ? customCbeBirr.trim().replace(/[\s\-()]/g, "")
-            : undefined
-          : undefined;
-
         await completeProfile({
           username: username.trim().toLowerCase(),
           displayName: displayName.trim(),
           phoneNumber: cleanPhone,
           fullName: fullName.trim() || undefined,
           telebirrNumber: finalTelebirr,
-          cbeBirrNumber: finalCbeBirr,
           bankCode: cleanBankAcc ? "cbe" : undefined,
           bankName: cleanBankAcc ? "Commercial Bank of Ethiopia (CBE)" : undefined,
           bankAccountNumber: cleanBankAcc || undefined,
@@ -373,7 +335,7 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
         </div>
       </div>
 
-      {/* OPTIONAL WITHDRAWAL & PAYOUT ACCOUNTS (Telebirr, CBE Bank Account, CBE Birr) */}
+      {/* OPTIONAL WITHDRAWAL & PAYOUT ACCOUNTS (Telebirr, CBE Bank Account) */}
       <div className="rounded-xl border border-border/80 bg-muted/20 p-4 transition-all">
         <button
           type="button"
@@ -394,7 +356,7 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
-                Set up your Telebirr, CBE Account, or CBE Birr now for 1-click withdrawals later.
+                Set up your Telebirr or CBE Account now for 1-click withdrawals later.
               </p>
             </div>
           </div>
@@ -499,74 +461,6 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
                 </p>
               </div>
             </div>
-
-            {/* 3. CBE Birr (Optional) with Official Company Logo */}
-            <div className="rounded-xl border border-border/60 bg-background/50 p-3.5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <img
-                    src="/images/banks/cbe_birr.svg"
-                    alt="CBE Birr"
-                    className="size-8 rounded-lg object-contain bg-white/10 p-0.5 shadow-xs"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-foreground tracking-wide">
-                        CBE Birr
-                      </span>
-                      <span className="rounded bg-amber-500/10 text-amber-500 px-1.5 py-0.2 text-[10px] font-semibold">
-                        Optional Wallet
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Commercial Bank of Ethiopia mobile wallet service
-                    </p>
-                  </div>
-                </div>
-
-                <input
-                  type="checkbox"
-                  id="cbe-birr-enable"
-                  checked={cbeBirrEnabled}
-                  onChange={(e) => setCbeBirrEnabled(e.target.checked)}
-                  className="size-4 rounded border-input accent-amber-500 cursor-pointer"
-                />
-              </div>
-
-              {cbeBirrEnabled && (
-                <div className="pt-2 border-t border-border/40 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      id="cbe-birr-same"
-                      checked={cbeBirrSameAsPhone}
-                      onChange={(e) => setCbeBirrSameAsPhone(e.target.checked)}
-                      className="size-4 rounded border-input accent-primary cursor-pointer"
-                    />
-                    <label htmlFor="cbe-birr-same" className="cursor-pointer text-xs text-foreground">
-                      Use my primary phone number for CBE Birr withdrawals
-                      {isPhoneValid && (
-                        <span className="ml-1 text-muted-foreground font-mono">({phoneNumber})</span>
-                      )}
-                    </label>
-                  </div>
-
-                  {!cbeBirrSameAsPhone && (
-                    <div className="pt-1 space-y-1">
-                      <label className="text-[11px] text-muted-foreground">Custom CBE Birr Phone Number</label>
-                      <PhoneInput
-                        id="cp-cbe-birr"
-                        value={customCbeBirr}
-                        onChange={(val) => setCustomCbeBirr(val)}
-                        placeholder="912345678"
-                        disabled={isPending}
-                        required={false}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
         )}
       </div>
@@ -652,8 +546,6 @@ export function CompleteProfileForm({ onSuccess }: CompleteProfileFormProps) {
               ? "Please enter a valid Telebirr number"
               : !isCbeAccountValid
               ? "CBE Account number must be at least 6 digits"
-              : !isCbeBirrValid
-              ? "Please enter a valid CBE Birr number"
               : !acceptedPolicies
               ? "You must accept the Terms of Service and Privacy Policy to proceed"
               : "Please complete all required fields"}

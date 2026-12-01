@@ -1,8 +1,8 @@
-import { mutation, MutationCtx } from "./_generated/server";
+import { internalMutation, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { checkRateLimit, RateLimitConfig } from "./lib/rateLimit";
 
-export const checkAndConsume = mutation({
+export const checkAndConsume = internalMutation({
   args: {
     identifier: v.string(),
     limit: v.number(),

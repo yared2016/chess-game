@@ -16,6 +16,7 @@ import { COMMISSION_RATE, DEFAULT_FEN, QUEUE_MAX_WAIT_MS, QUEUE_SCAN_LIMIT, STAK
 import { findActiveGame } from "./lib/games";
 import { postLedgerEntry } from "./ledger";
 import { parseTimeControlKey, classifyOnline } from "./lib/timeControl";
+import { recordGameCreatedInStats } from "./stats";
 
 /** FR-22 / FR-26. Idempotent: a second click while queued is a no-op. */
 export const join = mutation({
@@ -44,6 +45,7 @@ export const join = mutation({
         .unique();
       if (!wallet) throw new Error("wallet-not-found");
       if (wallet.status === "frozen") throw new Error("wallet-is-frozen");
+      if (wallet.stakingRestricted) throw new Error("wallet-restricted");
 
       const stakeSantims = args.stake * 100;
       const currentAvail = wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
@@ -197,11 +199,38 @@ export const pair = internalMutation({
             .withIndex("by_userId", (q) => q.eq("userId", entry.playerId))
             .unique();
           if (wallet) {
-            await ctx.db.patch(wallet._id, {
-              availableBalance: wallet.availableBalance + entry.stake,
-              lockedBalance: wallet.lockedBalance - entry.stake,
-              updatedAt: now,
-            });
+            const stakeSantims = Math.round(entry.stake * 100);
+            const currentAvail =
+              wallet.availableSantims ?? Math.round(wallet.availableBalance * 100);
+            const currentLocked =
+              wallet.lockedSantims ?? Math.round(wallet.lockedBalance * 100);
+            const refundSantims = Math.min(currentLocked, stakeSantims);
+            if (refundSantims > 0) {
+              const newAvail = currentAvail + refundSantims;
+              const newLocked = Math.max(0, currentLocked - refundSantims);
+
+              await postLedgerEntry(ctx, {
+                userId: entry.playerId,
+                walletId: wallet._id,
+                entryType: "match_unlock",
+                amountSantims: refundSantims,
+                balanceAfterSantims: newAvail,
+                lockedAfterSantims: newLocked,
+                referenceType: "match",
+                referenceId: `queue_${entry.playerId}`,
+                idempotencyKey: `queue_expire_${entry._id}`,
+                description: `Match queue timeout refund (${refundSantims / 100} ETB)`,
+                now,
+              });
+
+              await ctx.db.patch(wallet._id, {
+                availableSantims: newAvail,
+                availableBalance: newAvail / 100,
+                lockedSantims: newLocked,
+                lockedBalance: newLocked / 100,
+                updatedAt: now,
+              });
+            }
           }
         }
         await ctx.db.delete("queue", entry._id);
@@ -261,15 +290,15 @@ export const pair = internalMutation({
           };
         }
 
-        const gameId = await ctx.db.insert("games", {
+        const gamePayload = {
           whiteId,
           blackId,
-          mode: "online",
+          mode: "online" as const,
           fen: DEFAULT_FEN,
           moves: [],
           pgn: startPgn,
-          turn: "w",
-          status: "active",
+          turn: "w" as const,
+          status: "active" as const,
           rated: true,
           undoCount: 0,
           hintsUsed: 0,
@@ -278,7 +307,9 @@ export const pair = internalMutation({
           lastMoveAt: now,
           ...escrowFields,
           ...timeControlFields,
-        });
+        };
+        const gameId = await ctx.db.insert("games", gamePayload);
+        await recordGameCreatedInStats(ctx, gamePayload, gameId);
 
         await ctx.db.delete("queue", freshA._id);
         await ctx.db.delete("queue", freshB._id);

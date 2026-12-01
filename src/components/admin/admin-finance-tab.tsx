@@ -61,21 +61,21 @@ export function AdminFinanceTab() {
     try {
       if (action === "freeze") {
         await freezeWallet({
-          targetUserId: freezeUserId as any,
+          targetUserId: freezeUserId as Parameters<typeof freezeWallet>[0]["targetUserId"],
           reason: freezeReason,
         });
         toast.success("Wallet successfully frozen.");
       } else {
         await unfreezeWallet({
-          targetUserId: freezeUserId as any,
+          targetUserId: freezeUserId as Parameters<typeof unfreezeWallet>[0]["targetUserId"],
           reason: freezeReason || "Administrative unfreeze",
         });
         toast.success("Wallet successfully un-frozen.");
       }
       setFreezeUserId("");
       setFreezeReason("");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update wallet freeze status");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update wallet freeze status");
     } finally {
       setIsProcessingFreeze(false);
     }
@@ -137,7 +137,7 @@ export function AdminFinanceTab() {
           <div>
             <h3 className="text-base font-black text-foreground">Wallet Security & Freeze Controls</h3>
             <p className="text-xs text-muted-foreground">
-              Immediately restrict or restore a player's ability to deposit, stake, or withdraw
+              Immediately restrict or restore a player&apos;s ability to deposit, stake, or withdraw
             </p>
           </div>
         </div>
@@ -255,7 +255,7 @@ export function AdminFinanceTab() {
                   </td>
                 </tr>
               ) : (
-                reconciliationPage.items.map((d: any) => (
+                reconciliationPage.items.map((d) => (
                   <tr key={d.id} className="hover:bg-muted/30">
                     <td className="p-3.5 text-foreground font-bold">{d.ref}</td>
                     <td className="p-3.5 text-muted-foreground">{d.providerRef || "—"}</td>

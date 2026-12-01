@@ -4,7 +4,10 @@
 import { v } from "convex/values";
 import { query, internalQuery, MutationCtx, QueryCtx } from "../_generated/server";
 import { requireOwner, requireAdmin, AnyCtx } from "../lib/auth";
+import { MAX_COUNT_SCAN } from "../lib/pagination";
 import { CANONICAL_ACCOUNTS, CanonicalAccountNumber } from "./validators";
+
+const MAX_POSTINGS_PER_ACCOUNT = 5000;
 
 export interface SolvencyMetricsResult {
   // Cleared Operating Cash (Assets)
@@ -51,8 +54,16 @@ export interface SolvencyMetricsResult {
  * Implements Section 8.1 - 8.5 of v4.2.7-PROD Master Architectural & Financial Specification.
  */
 export async function calculateSolvencyMetrics(ctx: AnyCtx): Promise<SolvencyMetricsResult> {
-  // 1. Fetch all journal postings to construct exact canonical balances
-  const postings = await ctx.db.query("journalPostings").collect();
+  // 1. Fetch canonical journal postings via indexed per-account scans (avoids single unbounded full-table scan)
+  const postingsPerAccount = await Promise.all(
+    CANONICAL_ACCOUNTS.map((acct: CanonicalAccountNumber) =>
+      ctx.db
+        .query("journalPostings")
+        .withIndex("by_accountNumber", (q) => q.eq("accountNumber", acct))
+        .take(MAX_POSTINGS_PER_ACCOUNT),
+    ),
+  );
+  const postings = postingsPerAccount.flat();
 
   // Initialize account totals
   const debitSums: Record<string, bigint> = {};
@@ -112,8 +123,18 @@ export async function calculateSolvencyMetrics(ctx: AnyCtx): Promise<SolvencyMet
     playerDeposits + matchEscrow + withdrawalPayable + providerFeesPayable + ownerPayoutsPayable;
 
   // 4. Directive #9: PendingCommitments from unposted tasks in durableQueue
-  // Only tasks where status is "pending" or "processing" AND postedTransactionId is null/undefined
-  const queueTasks = await ctx.db.query("durableQueue").collect();
+  // Only query active queue statuses via index rather than scanning all historical completed rows.
+  const [pendingQueueTasks, processingQueueTasks] = await Promise.all([
+    ctx.db
+      .query("durableQueue")
+      .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "pending"))
+      .take(MAX_COUNT_SCAN),
+    ctx.db
+      .query("durableQueue")
+      .withIndex("by_status_and_nextRetryAt", (q) => q.eq("status", "processing"))
+      .take(MAX_COUNT_SCAN),
+  ]);
+  const queueTasks = [...pendingQueueTasks, ...processingQueueTasks];
   let pendingQueueCommitments = BigInt(0);
 
   for (const task of queueTasks) {
@@ -147,7 +168,7 @@ export async function calculateSolvencyMetrics(ctx: AnyCtx): Promise<SolvencyMet
   const recentTransactions = await ctx.db
     .query("journalTransactions")
     .withIndex("by_postedAt", (q) => q.gte("postedAt", thirtyDaysAgo))
-    .collect();
+    .take(MAX_COUNT_SCAN * 5);
   const rolling30DayVolume = recentTransactions
     .filter((tx) => tx.status === "posted")
     .reduce((sum, tx) => sum + tx.amountSantims, BigInt(0));
