@@ -29,16 +29,6 @@ const nextConfig: NextConfig = {
     // Clerk avatars (FR-2)
     remotePatterns: [new URL("https://img.clerk.com/**")],
   },
-  async redirects() {
-    return [
-      {
-        source: "/:path*",
-        has: [{ type: "host", value: "www.abaychess.com" }],
-        destination: "https://abaychess.com/:path*",
-        permanent: true,
-      },
-    ];
-  },
   async headers() {
     return [
       {
