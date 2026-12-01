@@ -169,3 +169,18 @@ Verified against source files (`src/app/**`, `src/lib/guides.ts`, `src/lib/seo.t
 | `/play`, `/wallet*`, `/profile*`, `/game/*`, `/friends`, `/history`, `/notifications`, `/settings`, `/feedback` | Yes (`(protected)`) | Yes (`ƒ` Dynamic) | `307` -> Clerk sign-in (`/play`) | Authenticated player/wallet routes | Enforced via `(protected)/layout.tsx` (`auth()` + `NOINDEX_ROBOTS`) & `src/proxy.ts` (`auth.protect()` + `X-Robots-Tag`) | **EXCLUDE** | Real Clerk auth gating + `noindex` + `robots.txt` disallow |
 | `/puzzles`, `/tournaments`, `/tournaments/[id]`, `/feature-paused` | Yes | Yes (`ƒ` Dynamic) | `200` (`Feature Unavailable`, rewritten by proxy) | Disabled feature holding notice (`FEATURE_FLAGS = false`) | Neutralized `"Feature Unavailable \| Abay Chess"` + `NOINDEX_ROBOTS` + `X-Robots-Tag: noindex, nofollow` | **EXCLUDE** | Disallowed in `robots.ts`, excluded from `sitemap.ts`, `noindex` verified |
 | `/pro`, `/fssmyfkl`, `/yyhnan`, `/dev/*` | Yes | Yes | `404` (`/pro`) | Retired / dev-only routes | `/dev/*` sets `NOINDEX_ROBOTS` + `notFound()` in prod | **EXCLUDE** | Disallowed in `robots.ts`; `/pro` confirmed `404` |
+
+---
+
+## 7. Live Production Deployment Verification (Post-Push `efecdb0`)
+
+- **Deployed Commit on Vercel Production:** `efecdb0188187a0e69fe50f0ec15799dbb0b3296` (Deployment ID `8203432369`, `2026-12-01T17:33:50Z`), building on top of SEO commits `6ee7045` (`perf(seo): enable ISR for public Convex queries and finalize SEO verification`) and `5423e66` (`fix(seo): remove app-level www redirect to eliminate Vercel domain loop`).
+- **Live HTTP Verification Results (`task-827`):**
+  - `https://www.abaychess.com/robots.txt` -> `200`, `Host: https://abaychess.com`, `Sitemap: https://abaychess.com/sitemap.xml`
+  - `https://www.abaychess.com/sitemap.xml` -> `200`, `15` canonical `https://abaychess.com/*` URLs
+  - All `15` approved SEO & legal routes (`/`, `/online-chess`, `/ai-chess`, `/ethiopia`, `/leaderboard`, `/guides`, all `5` `/guides/[slug]` articles, `/legal`, `/legal/terms`, `/legal/privacy`, `/legal/payments`) -> `200` with unique titles, unique meta descriptions, `https://abaychess.com` canonicals & `og:image`, and valid JSON-LD (`Organization`, `WebSite`, `WebApplication`, `BreadcrumbList`, `Article`)
+  - Excluded routes verified live on `https://www.abaychess.com`: `/pro` (`404`), `/legal/licenses` (`308 -> /legal#legal-attributions`), `/puzzles` / `/tournaments` / `/feature-paused` (`200`, `X-Robots-Tag: noindex, nofollow`, `<meta name="robots" content="noindex, nofollow, nocache">`), `/sign-in` / `/sign-up` (`200`, `noindex, nofollow`), `/play` & `/wallet` (`307 -> /sign-in`)
+- **Action Still Required in Vercel Dashboard (Domain Alignment):**
+  - DNS now points `abaychess.com` (`A 216.198.79.1`) and `www.abaychess.com` (`CNAME 008ff482774241b9.vercel-dns-017.com`) to Vercel with valid HTTPS/TLS.
+  - However, Vercel Domains currently redirects `https://abaychess.com/*` (`308`) -> `https://www.abaychess.com/*`, while the site metadata, `robots.txt`, and `sitemap.xml` declare `https://abaychess.com` as canonical.
+  - **Fix in Vercel Dashboard before Search Console submission:** Set **`abaychess.com`** as Primary Domain and **`www.abaychess.com`** -> `308` Redirect to `abaychess.com` (zero code changes needed), and confirm `NEXT_PUBLIC_APP_URL=https://abaychess.com` in Vercel Production Environment Variables.

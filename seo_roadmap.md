@@ -67,12 +67,9 @@
 ## Part C: Google Search Console, Bing Webmaster Tools & Deployment Readiness Runbook (Phase 14)
 
 ### 1. Pre-Verification Deployment Checklist (Must Run Before GSC Submission)
-1. **Deploy this repository to Vercel Production** (`https://abaychess.com`) and verify live HTTP checks return `200`:
-   - `https://abaychess.com/robots.txt` (must NOT return `404`)
-   - `https://abaychess.com/sitemap.xml` (must list `15` canonical URLs on `https://abaychess.com`)
-   - `https://abaychess.com/` HTML includes `<link rel="canonical" href="https://abaychess.com" />` and `<script type="application/ld+json">`
-2. **Update Vercel Production Environment Variable:** Set `NEXT_PUBLIC_APP_URL=https://abaychess.com` so runtime callbacks/emails never reference `.vercel.app` preview URLs.
-3. **[Owner DNS Approval] Align `www.abaychess.com`:** Point `www` in DNS (`66.223.49.89` -> `cname.vercel-dns.com`) and bind `www.abaychess.com` in Vercel Domains (`308 -> https://abaychess.com`).
+1. **Production Deployment Complete (`efecdb0`):** Deployed to Vercel Production (`8203432369`); `robots.txt`, `sitemap.xml` (`15` canonical URLs), JSON-LD, and all `15` public routes are now serving HTTP `200`.
+2. **[URGENT — Owner Action in Vercel Domains] Set `abaychess.com` as Primary Domain:** Both `abaychess.com` and `www.abaychess.com` DNS records now resolve cleanly to Vercel, but Vercel currently redirects `https://abaychess.com/*` (`308`) -> `https://www.abaychess.com/*`. In **Vercel Dashboard -> Project -> Settings -> Domains**, switch **`abaychess.com`** to **Primary Domain** and configure **`www.abaychess.com`** to redirect `308 -> https://abaychess.com` so live redirects match `<link rel="canonical">` and `sitemap.xml`. *(Do NOT submit `sitemap.xml` to Google until `https://abaychess.com/` returns `200` directly and `https://www.abaychess.com/` `308`-redirects to `https://abaychess.com/`.)*
+3. **Confirm Vercel Production Environment Variable:** Ensure `NEXT_PUBLIC_APP_URL=https://abaychess.com` is set in Vercel Production so payment callbacks and emails never fall back to `.vercel.app` (SEO metadata/canonicals in `src/lib/seo.ts` already pin to `https://abaychess.com`).
 
 ### 2. Google Search Console (GSC) Verification & Submission
 1. Open [Google Search Console](https://search.google.com/search-console) and select **Add property -> Domain**.
