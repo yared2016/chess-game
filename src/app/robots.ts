@@ -1,0 +1,61 @@
+import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/seo";
+
+export default function robots(): MetadataRoute.Robots {
+  return {
+    rules: [
+      {
+        userAgent: "*",
+        allow: [
+          "/",
+          "/online-chess",
+          "/ai-chess",
+          "/ethiopia",
+          "/leaderboard",
+          "/guides",
+          "/guides/",
+          "/legal",
+          "/legal/terms",
+          "/legal/privacy",
+          "/legal/payments",
+        ],
+        disallow: [
+          "/api/",
+          "/admin",
+          "/admin/",
+          "/owner",
+          "/owner/",
+          "/wallet",
+          "/wallet/",
+          "/play",
+          "/play/",
+          "/game",
+          "/game/",
+          "/history",
+          "/friends",
+          "/notifications",
+          "/settings",
+          "/feedback",
+          "/players",
+          "/profile",
+          "/profile/",
+          "/complete-profile",
+          "/sign-in",
+          "/sign-in/",
+          "/sign-up",
+          "/sign-up/",
+          "/puzzles",
+          "/puzzles/",
+          "/tournaments",
+          "/tournaments/",
+          "/pro",
+          "/dev/",
+          "/fssmyfkl",
+          "/yyhnan",
+        ],
+      },
+    ],
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
+  };
+}

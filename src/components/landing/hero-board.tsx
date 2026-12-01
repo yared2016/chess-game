@@ -42,16 +42,27 @@ export function HeroBoard(props: HeroBoardProps) {
   const webglAvailable = useUiStore((state) => state.webglAvailable);
   const [failed, setFailed] = useState(false);
   const [firstFrame, setFirstFrame] = useState(false);
+  const [upgradeReady, setUpgradeReady] = useState(false);
 
-  // §E.10.1: probe BEFORE anything mounts a <Canvas>. Board3D carries its own probe,
-  // but running it here means the 2D fallback is chosen without ever loading the 3D
-  // chunk — and without the FR-19 toast, which belongs on the game screen rather than
-  // on a marketing page. `setWebglAvailable` is a zustand action, so calling it from
-  // an effect is allowed (§D.12 rule 6).
+  // Defer WebGL probing & 3D bundle mount until initial hydration and input responsiveness settle,
+  // preventing heavy Three.js/shader startup from blocking homepage navigation and controls.
   useEffect(() => {
-    if (useUiStore.getState().webglAvailable !== null) return;
-    useUiStore.getState().setWebglAvailable(probeWebgl().ok);
-  }, []);
+    if (isMobile) return;
+
+    const triggerUpgrade = () => {
+      if (useUiStore.getState().webglAvailable === null) {
+        useUiStore.getState().setWebglAvailable(probeWebgl().ok);
+      }
+      setUpgradeReady(true);
+    };
+
+    if (typeof window.requestIdleCallback === "function") {
+      const idleId = window.requestIdleCallback(triggerUpgrade, { timeout: 1500 });
+      return () => window.cancelIdleCallback(idleId);
+    }
+    const timer = globalThis.setTimeout(triggerUpgrade, 1100);
+    return () => globalThis.clearTimeout(timer);
+  }, [isMobile]);
 
   const onRenderFailure = useCallback(() => {
     // Quietly: the visitor did not ask for a 3D board, so they are not told that the
@@ -92,8 +103,8 @@ export function HeroBoard(props: HeroBoardProps) {
     maxDpr: 1.5,
   };
 
-  const show3D = !isMobile && webglAvailable === true && !failed;
-  const showFallback = isMobile || webglAvailable === false || failed;
+  const show3D = !isMobile && upgradeReady && webglAvailable === true && !failed;
+  const showFallback = isMobile || !upgradeReady || webglAvailable !== true || failed;
 
   return (
     <div className={cn("relative h-full w-full", className)}>

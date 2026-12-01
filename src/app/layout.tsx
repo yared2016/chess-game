@@ -7,6 +7,12 @@ import { PlayerSync } from "@/components/providers/player-sync";
 import { SiteHeader } from "@/components/nav/site-header";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  DEFAULT_OG_IMAGE_URL,
+  DEFAULT_SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_URL,
+} from "@/lib/seo";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"], display: "swap" });
@@ -25,9 +31,13 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Abay Chess", template: "%s · Abay Chess" },
-  description: "Online 3D chess platform with real-time matchmaking, an AI opponent, and custom rooms. Play, compete, grow.",
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://chess-3d-ai-clerk-game.vercel.app"),
+  title: {
+    default: "Play Chess Online — 3D Multiplayer & AI Opponents | Abay Chess",
+    template: "%s | Abay Chess",
+  },
+  description: DEFAULT_SITE_DESCRIPTION,
+  metadataBase: new URL(SITE_URL),
+  applicationName: SITE_NAME,
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
@@ -40,15 +50,16 @@ export const metadata: Metadata = {
   },
   manifest: "/manifest.webmanifest",
   openGraph: {
-    title: "Abay Chess",
-    description: "Online 3D chess platform with real-time matchmaking, an AI opponent, and custom rooms. Play, compete, grow.",
-    siteName: "Abay Chess",
+    title: "Play Chess Online — 3D Multiplayer & AI Opponents | Abay Chess",
+    description: DEFAULT_SITE_DESCRIPTION,
+    url: `${SITE_URL}/`,
+    siteName: SITE_NAME,
     images: [
       {
-        url: "/og-image.png",
+        url: DEFAULT_OG_IMAGE_URL,
         width: 1200,
         height: 630,
-        alt: "Abay Chess",
+        alt: "Abay Chess — 3D Multiplayer and AI Chess Platform",
       },
     ],
     locale: "en_US",
@@ -56,14 +67,14 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Abay Chess",
-    description: "Online 3D chess platform with real-time matchmaking, an AI opponent, and custom rooms. Play, compete, grow.",
-    images: ["/og-image.png"],
+    title: "Play Chess Online — 3D Multiplayer & AI Opponents | Abay Chess",
+    description: DEFAULT_SITE_DESCRIPTION,
+    images: [DEFAULT_OG_IMAGE_URL],
   },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Abay Chess",
+    title: SITE_NAME,
   },
 };
 

@@ -16,7 +16,7 @@ import type { ResolvedQualityTier, RoomPresetId } from "@/lib/types";
 import "./landing.css";
 import { HeroBoard } from "./hero-board";
 import { HeroCtas } from "./hero-ctas";
-import { LandingStats } from "./landing-stats";
+import { LandingStats, type LandingStatsData } from "./landing-stats";
 import { NotationStrip } from "./notation-strip";
 import { ReplayToggle } from "./replay-toggle";
 import { RoomSwitcher } from "./room-switcher";
@@ -26,7 +26,7 @@ import { SHOWCASE_CAPTION, useShowcaseGame } from "./use-showcase-game";
 
 type RoomId = Exclude<RoomPresetId, "custom">;
 
-export function Hero() {
+export function Hero({ initialStats = null }: { initialStats?: LandingStatsData | null } = {}) {
   const [room, setRoom] = useState<RoomId>(DEFAULT_ROOM as RoomId);
   const [preview, setPreview] = useState<RoomId | null>(null);
   // Kept for the visit in sessionStorage — see use-replay-pause.ts.
@@ -52,19 +52,23 @@ export function Hero() {
       <div className="mx-auto w-full max-w-[100rem] px-5 sm:px-8 lg:px-12">
         <div className="grid items-center gap-8 pt-8 pb-10 sm:pt-10 lg:grid-cols-12 lg:gap-8 lg:pt-10 lg:pb-12">
           <div className="max-w-[38rem] lg:col-span-5">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+              Online 3D &amp; 2D Chess Platform
+            </p>
             <Display level={1} id="hero-heading" className="hero-editorial-title">
-              Chess you can <em>walk</em> around.
+              Play 3D chess you can <em>walk</em> around.
             </Display>
 
             {/* The title step (1.25rem) of the ramp, at body weight: the one line
                 that has to carry from the headline to the buttons. */}
-            <p className="mt-6 max-w-[42ch] text-[1.125rem] leading-relaxed text-pretty text-muted-foreground">
-              Sit at a board in a room you chose. Play people near your rating, or an opponent
-              that tells you what it thinks.
+            <p className="mt-6 max-w-[44ch] text-[1.0625rem] leading-relaxed text-pretty text-muted-foreground">
+              Sit at a physically lit 3D board or switch instantly to 2D. Play free rated matches,
+              challenge friends, compete in optional ETB-staked games, or face five AI opponents
+              that explain their moves.
             </p>
 
             <HeroCtas className="mt-7" />
-            <LandingStats className="mt-5" />
+            <LandingStats className="mt-5" initialStats={initialStats} />
           </div>
 
           <div className="min-w-0 lg:col-span-7">

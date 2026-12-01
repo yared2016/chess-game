@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn, focusRing, initials } from "@/lib/ui";
 import type { LiveGameSummary, SquareId } from "@/lib/types";
+import type { LeaderboardRow } from "@/components/leaderboard/leaderboard-table";
 
 const LIVE_LIMIT = 6;
 const TOP_LIMIT = 5;
@@ -75,7 +76,6 @@ function LiveExhibitionTile() {
           Watch in 3D ♞
         </Button>
         <Link
-          prefetch={true}
           href="/play"
           className={cn(buttonVariants({ size: "sm" }), "flex-1 cursor-pointer")}
         >
@@ -117,10 +117,18 @@ function LiveTile({ game, canWatch }: { game: LiveGameSummary; canWatch: boolean
   );
 }
 
-export function LiveNow() {
+export function LiveNow({
+  initialGames = null,
+  initialTopPlayers = null,
+}: {
+  initialGames?: LiveGameSummary[] | null;
+  initialTopPlayers?: LeaderboardRow[] | null;
+} = {}) {
   const { isAuthenticated } = useConvexAuth();
-  const games = useQuery(api.games.listLive, { limit: LIVE_LIMIT });
-  const top = useQuery(api.leaderboard.top, { filter: "all", limit: TOP_LIMIT });
+  const liveGames = useQuery(api.games.listLive, { limit: LIVE_LIMIT });
+  const liveTop = useQuery(api.leaderboard.top, { filter: "all", limit: TOP_LIMIT });
+  const games = liveGames ?? initialGames ?? undefined;
+  const top = liveTop ?? initialTopPlayers ?? undefined;
 
   return (
     <Section
@@ -205,26 +213,40 @@ export function LiveNow() {
             <ol className="divide-y divide-border" aria-label="Top rated players">
               {top.map((row) => (
                 <li key={row.playerId}>
-                  <Link
-                    prefetch={true}
-                    href={profileHref(row.username)}
-                    className={cn("group grid min-h-16 grid-cols-[2rem_minmax(0,1fr)_4.5rem] items-center gap-3 py-3 transition-colors hover:bg-secondary", focusRing)}
-                  >
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">{String(row.rank).padStart(2, "0")}</span>
-                    <span className="flex min-w-0 items-center gap-3">
-                      <Avatar className="size-8 shrink-0">
-                        {row.avatarUrl ? <AvatarImage src={row.avatarUrl} alt="" /> : null}
-                        <AvatarFallback className="text-xs">{initials(row.username)}</AvatarFallback>
-                      </Avatar>
-                      <span className="truncate text-sm font-medium group-hover:text-primary">{row.username}</span>
-                    </span>
-                    <span className="text-right font-mono text-sm tabular-nums">{row.rating.toLocaleString("en-US")}</span>
-                  </Link>
+                  {isAuthenticated ? (
+                    <Link
+                      prefetch={false}
+                      href={profileHref(row.username)}
+                      className={cn("group grid min-h-16 grid-cols-[2rem_minmax(0,1fr)_4.5rem] items-center gap-3 py-3 transition-colors hover:bg-secondary", focusRing)}
+                    >
+                      <span className="font-mono text-xs tabular-nums text-muted-foreground">{String(row.rank).padStart(2, "0")}</span>
+                      <span className="flex min-w-0 items-center gap-3">
+                        <Avatar className="size-8 shrink-0">
+                          {row.avatarUrl ? <AvatarImage src={row.avatarUrl} alt={`${row.username} avatar`} /> : null}
+                          <AvatarFallback className="text-xs">{initials(row.username)}</AvatarFallback>
+                        </Avatar>
+                        <span className="truncate text-sm font-medium group-hover:text-primary">{row.username}</span>
+                      </span>
+                      <span className="text-right font-mono text-sm tabular-nums">{row.rating.toLocaleString("en-US")}</span>
+                    </Link>
+                  ) : (
+                    <div className="grid min-h-16 grid-cols-[2rem_minmax(0,1fr)_4.5rem] items-center gap-3 py-3">
+                      <span className="font-mono text-xs tabular-nums text-muted-foreground">{String(row.rank).padStart(2, "0")}</span>
+                      <span className="flex min-w-0 items-center gap-3">
+                        <Avatar className="size-8 shrink-0">
+                          {row.avatarUrl ? <AvatarImage src={row.avatarUrl} alt={`${row.username} avatar`} /> : null}
+                          <AvatarFallback className="text-xs">{initials(row.username)}</AvatarFallback>
+                        </Avatar>
+                        <span className="truncate text-sm font-medium text-foreground">{row.username}</span>
+                      </span>
+                      <span className="text-right font-mono text-sm tabular-nums">{row.rating.toLocaleString("en-US")}</span>
+                    </div>
+                  )}
                 </li>
               ))}
             </ol>
           )}
-          <Link prefetch={true} href="/leaderboard" className={cn("mt-3 flex min-h-11 items-center justify-between gap-3 border-t border-border text-sm font-medium transition-colors hover:text-primary", focusRing)}>
+          <Link href="/leaderboard" className={cn("mt-3 flex min-h-11 items-center justify-between gap-3 border-t border-border text-sm font-medium transition-colors hover:text-primary", focusRing)}>
             See the leaderboard <ArrowUpRight aria-hidden className="size-4" />
           </Link>
         </aside>

@@ -41,6 +41,8 @@ interface Way {
   href: string;
   title: string;
   copy: string;
+  learnHref: string;
+  learnLabel: string;
   artefact(active: boolean): React.ReactNode;
 }
 
@@ -49,18 +51,24 @@ const WAYS: Way[] = [
     href: "/play?mode=online",
     title: "Find a match",
     copy: `Rated games against people near your rating. The window starts at ±${QUEUE_BASE_RANGE} and widens every ${WIDEN_SECONDS} seconds until someone sits down.`,
+    learnHref: "/online-chess",
+    learnLabel: "How online multiplayer & clocks work",
     artefact: () => <RatingWindow />,
   },
   {
     href: "/play?mode=ai",
     title: "Play the AI",
     copy: "Five opponents from Beginner to Grandmaster. Each one tells you what it was thinking after every move.",
+    learnHref: "/ai-chess",
+    learnLabel: "Compare all five Stockfish AI personas",
     artefact: () => <ChatArtefact />,
   },
   {
     href: "/play?mode=local",
     title: "Pass and play",
     copy: "Two people, one device. The board turns to face whoever is to move, and either of you can undo.",
+    learnHref: "/guides/how-to-play-chess-online",
+    learnLabel: "Read our guide to getting started",
     artefact: (active) => <SeatPreview active={active} />,
   },
 ];
@@ -79,7 +87,6 @@ function LedgerRow({ way, index }: { way: Way; index: number }) {
         <div className="grid grid-cols-1 gap-6 py-8 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8 lg:gap-y-4 lg:py-10">
           <h3 className="order-1 lg:order-1 lg:col-span-6 lg:col-start-1 lg:row-start-1">
             <Link
-              prefetch={true}
               href={way.href}
               className={cn(
                 // headline-sm (2rem) on a phone, the full headline step (2.5rem)
@@ -97,9 +104,23 @@ function LedgerRow({ way, index }: { way: Way; index: number }) {
             </Link>
           </h3>
 
-          <p className="order-2 max-w-[58ch] text-[15px] leading-relaxed text-pretty text-muted-foreground lg:order-2 lg:col-span-6 lg:col-start-1 lg:row-start-2">
-            {way.copy}
-          </p>
+          <div className="order-2 space-y-3 lg:order-2 lg:col-span-6 lg:col-start-1 lg:row-start-2">
+            <p className="max-w-[58ch] text-[15px] leading-relaxed text-pretty text-muted-foreground">
+              {way.copy}
+            </p>
+            <p>
+              <Link
+                href={way.learnHref}
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline underline-offset-4",
+                  focusRing,
+                )}
+              >
+                <span>{way.learnLabel}</span>
+                <ArrowRight aria-hidden className="size-3.5" />
+              </Link>
+            </p>
+          </div>
 
           {/* All three artefacts end at the same right edge as the seam hairlines
               above and below the row — the section's right margin used to staircase

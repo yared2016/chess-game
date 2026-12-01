@@ -40,73 +40,87 @@ export function HeroCtas({ className }: { className?: string }) {
 
   if (!isLoaded) {
     return (
-      <div className={cn("flex flex-wrap items-center gap-3", className)}>
-        <Link
-          prefetch={true}
-          href="/play"
-          className={cn(buttonVariants({ size: "lg" }), HERO_BUTTON)}
-        >
-          Play now
-        </Link>
-        <a
-          href="#live-now"
-          onClick={handleWatchLive}
-          className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
-        >
-          Watch live games
-        </a>
+      <div className={cn("grid gap-3", className)}>
+        <div className="flex flex-wrap items-center gap-3 min-h-11">
+          <Link
+            prefetch={false}
+            href="/sign-up"
+            className={cn(buttonVariants({ size: "lg" }), HERO_BUTTON)}
+          >
+            Play now
+          </Link>
+          <Link
+            href="/online-chess"
+            className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
+          >
+            Explore modes
+          </Link>
+          <a
+            href="#live-now"
+            onClick={handleWatchLive}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "lg" }),
+              HERO_BUTTON,
+              "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Watch live
+          </a>
+        </div>
       </div>
     );
   }
 
   if (isSignedIn) {
     return (
-      <div className={cn("flex flex-wrap items-center gap-3", className)}>
-        <Link
-          prefetch={true}
-          href="/play"
-          className={cn(buttonVariants({ size: "lg" }), HERO_BUTTON)}
-        >
-          Play now
-        </Link>
-        <a
-          href="#live-now"
-          onClick={handleWatchLive}
-          className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
-        >
-          Watch live games
-        </a>
+      <div className={cn("grid gap-3", className)}>
+        <div className="flex flex-wrap items-center gap-3 min-h-11">
+          <Link
+            href="/play"
+            className={cn(buttonVariants({ size: "lg" }), HERO_BUTTON)}
+          >
+            Play now
+          </Link>
+          <a
+            href="#live-now"
+            onClick={handleWatchLive}
+            className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
+          >
+            Watch live games
+          </a>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className={cn("flex flex-wrap items-center gap-3", className)}>
-      <Link
-        prefetch={false}
-        href="/sign-up"
-        className={cn(buttonVariants({ size: "lg" }), HERO_BUTTON)}
-      >
-        Sign up
-      </Link>
-      <Link
-        prefetch={false}
-        href="/sign-in"
-        className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
-      >
-        Sign in
-      </Link>
-      <Link
-        prefetch={true}
-        href="/play"
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "lg" }),
-          HERO_BUTTON,
-          "text-muted-foreground hover:text-foreground",
-        )}
-      >
-        Play as guest
-      </Link>
+    <div className={cn("grid gap-3", className)}>
+      <div className="flex flex-wrap items-center gap-3 min-h-11">
+        <Link
+          prefetch={false}
+          href="/sign-up"
+          className={cn(buttonVariants({ size: "lg" }), HERO_BUTTON)}
+        >
+          Play now
+        </Link>
+        <Link
+          href="/online-chess"
+          className={cn(buttonVariants({ variant: "outline", size: "lg" }), HERO_BUTTON)}
+        >
+          Explore modes
+        </Link>
+        <Link
+          prefetch={false}
+          href="/sign-in"
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "lg" }),
+            HERO_BUTTON,
+            "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          Sign in
+        </Link>
+      </div>
     </div>
   );
 }
