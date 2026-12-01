@@ -220,7 +220,7 @@ function ProfileDashboardBody({
               }`}
             >
               <Icon className="size-4" />
-              {(tab as any).desktopLabel || tab.label}
+              {"desktopLabel" in tab ? tab.desktopLabel : tab.label}
             </button>
           );
         })}

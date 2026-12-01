@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Id } from "../../../../convex/_generated/dataModel";
 
 const state = vi.hoisted(() => ({
   authenticated: true,
@@ -47,10 +48,10 @@ import { getFunctionName } from "convex/server";
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: state.authenticated }),
-  useQuery: (queryKey: any, args: any) => {
+  useQuery: (queryKey: unknown, args: unknown) => {
     if (args === "skip" || queryKey === "skip") return undefined;
     try {
-      const name = getFunctionName(queryKey);
+      const name = getFunctionName(queryKey as Parameters<typeof getFunctionName>[0]);
       if (name === "discovery:getRecommendedPlayers") return state.recommended;
       if (name === "discovery:getOnlinePlayers") return state.online;
     } catch {}
@@ -65,11 +66,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: any) => (open ? <div data-slot="dialog">{children}</div> : null),
-  DialogContent: ({ children, className }: any) => <div className={className}>{children}</div>,
-  DialogHeader: ({ children, className }: any) => <div className={className}>{children}</div>,
-  DialogTitle: ({ children, className }: any) => <h2 className={className}>{children}</h2>,
-  DialogDescription: ({ children, className }: any) => <p className={className}>{children}</p>,
+  Dialog: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div data-slot="dialog">{children}</div> : null),
+  DialogContent: ({ children, className }: { children?: React.ReactNode; className?: string }) => <div className={className}>{children}</div>,
+  DialogHeader: ({ children, className }: { children?: React.ReactNode; className?: string }) => <div className={className}>{children}</div>,
+  DialogTitle: ({ children, className }: { children?: React.ReactNode; className?: string }) => <h2 className={className}>{children}</h2>,
+  DialogDescription: ({ children, className }: { children?: React.ReactNode; className?: string }) => <p className={className}>{children}</p>,
 }));
 
 const { PlayersYouMayLike } = await import("../players-you-may-like");
@@ -126,7 +127,7 @@ describe("OnlineNowRail", () => {
 describe("FindOpponentModal", () => {
   it("renders challenge dialog with opponent details and time controls", () => {
     const opponent = {
-      _id: "p1" as any,
+      _id: "p1" as Id<"players">,
       username: "abebe_b",
       displayName: "Abebe Bikila",
       ratingHuman: 1550,

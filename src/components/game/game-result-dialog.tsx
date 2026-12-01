@@ -37,6 +37,7 @@ import { GameReviewPanel } from "@/components/analysis/game-review-panel";
 import { FairPlayReportModal } from "@/components/game/fair-play-report-modal";
 import { formatEndReason, formatGameResult, formatRatingDelta, outcomeFor } from "@/lib/format";
 import { cn } from "@/lib/ui";
+import { describeConvexError } from "@/lib/errors";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Colour, GameView } from "@/lib/types";
@@ -197,18 +198,52 @@ function OnlineRematchPanel({
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [forceShowOffer, setForceShowOffer] = useState(false);
+  const [clockMs, setClockMs] = useState<number>(() => Date.now());
 
-  // Auto-redirect both players when rematch is accepted
+  const hasLiveTimer = Boolean(
+    rematch &&
+      (rematch.status === "pending" ||
+        ((rematch.status === "declined" || rematch.status === "cancelled") &&
+          rematch.respondedAt != null &&
+          clockMs - rematch.respondedAt < 30_000)),
+  );
+
   useEffect(() => {
-    if (rematch?.status === "accepted" && rematch.gameId) {
+    if (!hasLiveTimer) return;
+    const id = window.setInterval(() => setClockMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasLiveTimer]);
+
+  // Auto-redirect both players ONLY when rematch game is still live
+  useEffect(() => {
+    const rematchLive =
+      rematch?.gameStatus === "active" || rematch?.gameStatus === "waiting";
+    if (
+      rematch?.status === "accepted" &&
+      rematch.gameId &&
+      rematch.gameId !== game._id &&
+      rematchLive
+    ) {
       toast.success("⚔️ Rematch accepted! Starting new game...");
       router.push(`/game/${rematch.gameId}`);
     }
-  }, [rematch?.status, rematch?.gameId, router]);
+  }, [rematch?.status, rematch?.gameId, rematch?.gameStatus, game._id, router]);
 
   const availableBal = balance?.available ?? 0;
   const effectiveStake = isCustomStake ? (parseInt(customStakeInput, 10) || 0) : selectedStake;
   const isInsufficient = effectiveStake > 0 && availableBal < effectiveStake;
+
+  const isRematchExpired = Boolean(
+    rematch &&
+      (rematch.status === "expired" ||
+        (rematch.status === "pending" && rematch.expiresAt != null && clockMs >= rematch.expiresAt)),
+  );
+  const isRecentClosedResponse = Boolean(
+    rematch &&
+      (rematch.status === "declined" || rematch.status === "cancelled") &&
+      rematch.respondedAt != null &&
+      clockMs - rematch.respondedAt < 30_000,
+  );
 
   const handleOfferRematch = async () => {
     if (!opponentId) {
@@ -228,8 +263,8 @@ function OnlineRematchPanel({
       });
       toast.success(`Rematch offer sent to ${opponentName}!`);
       setForceShowOffer(false);
-    } catch (err: any) {
-      toast.error(err?.message || "Could not send rematch offer.");
+    } catch (err: unknown) {
+      toast.error(describeConvexError(err, "Could not send rematch offer."));
     } finally {
       setSubmitting(false);
     }
@@ -252,8 +287,8 @@ function OnlineRematchPanel({
       } else {
         toast.info("Rematch declined.");
       }
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to respond to rematch.");
+    } catch (err: unknown) {
+      toast.error(describeConvexError(err, "Failed to respond to rematch."));
     } finally {
       setSubmitting(false);
     }
@@ -266,15 +301,38 @@ function OnlineRematchPanel({
       await cancelChallenge({ challengeId: rematch._id });
       toast.info("Rematch offer cancelled.");
       setForceShowOffer(true);
-    } catch (err: any) {
-      toast.error(err?.message || "Could not cancel rematch.");
+    } catch (err: unknown) {
+      toast.error(describeConvexError(err, "Could not cancel rematch."));
     } finally {
       setSubmitting(false);
     }
   };
 
+  // 0. Expired rematch (either closed by server cron/response or past client deadline)
+  if (rematch && isRematchExpired && !forceShowOffer) {
+    return (
+      <div className="rounded-2xl border border-border/80 bg-muted/40 p-3.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 font-semibold text-muted-foreground">
+            <Clock className="size-3.5 text-amber-500 shrink-0" />
+            <span>Rematch offer expired.</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 px-3 rounded-xl text-xs font-bold text-foreground hover:bg-muted shadow-xs transition-all"
+            onClick={() => setForceShowOffer(true)}
+          >
+            Offer New Rematch
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   // 1. Pending: Current user sent the challenge
-  if (rematch && rematch.status === "pending" && rematch.isSender) {
+  if (rematch && rematch.status === "pending" && rematch.isSender && !isRematchExpired) {
     return (
       <div className="rounded-2xl border border-primary/40 bg-primary/5 p-4 space-y-3">
         <div className="flex items-center justify-between">
@@ -318,7 +376,7 @@ function OnlineRematchPanel({
   }
 
   // 2. Pending: Current user received the challenge from opponent
-  if (rematch && rematch.status === "pending" && !rematch.isSender) {
+  if (rematch && rematch.status === "pending" && !rematch.isSender && !isRematchExpired) {
     const isAcceptInsufficient = rematch.stake > 0 && availableBal < rematch.stake;
     return (
       <div className="rounded-2xl border-2 border-primary bg-primary/10 p-4 space-y-3 shadow-lg">
@@ -382,7 +440,7 @@ function OnlineRematchPanel({
   }
 
   // 3. Declined or Cancelled recently (within 30s)
-  if (rematch && (rematch.status === "declined" || rematch.status === "cancelled") && !forceShowOffer) {
+  if (rematch && isRecentClosedResponse && !forceShowOffer) {
     return (
       <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-3.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

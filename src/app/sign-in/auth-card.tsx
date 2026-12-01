@@ -30,14 +30,14 @@ export function AuthCard({ kind }: { kind: "sign-in" | "sign-up" }) {
         <div className="mb-3">
           <BrandLogo variant="auth" href="/" priority size={72} />
         </div>
-        <div className="flex items-baseline gap-2">
-          <h1 className="font-display text-2xl font-black tracking-wider text-foreground uppercase sm:text-3xl">
+        <h1 className="flex items-baseline gap-2">
+          <span className="font-display text-2xl font-black tracking-wider text-foreground uppercase sm:text-3xl">
             ABAY
-          </h1>
+          </span>
           <span className="text-xl font-bold tracking-[0.18em] text-[#E5A93C] uppercase sm:text-2xl">
             CHESS
           </span>
-        </div>
+        </h1>
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
           {isSignUp
             ? "Join the community, build your rating, and compete in chess."

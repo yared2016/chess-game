@@ -9,6 +9,7 @@ import { createContext, useContext } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { TUTOR_FEATURE } from "@/lib/constants";
+import { useNow } from "@/lib/ui";
 
 /**
  * Where the locked panel leaves the game id before it sends the member to `/pro`
@@ -64,25 +65,26 @@ export function TutorAccessProvider({
   return <TutorAccessContext.Provider value={value}>{children}</TutorAccessContext.Provider>;
 }
 
-/** Clerk-backed answer; `has` is undefined before hydration, so the answer is too. */
-function useClerkTutorAccess(): TutorAccess {
-  const { isLoaded, isSignedIn, has } = useAuth();
-  const me = useQuery(api.players.me, isLoaded && isSignedIn ? {} : "skip");
-  const isAdmin = useQuery(api.admin.isAdmin, isLoaded && isSignedIn ? {} : "skip");
-
-  if (!isLoaded) return { hasTutor: undefined };
-  if (!isSignedIn) return { hasTutor: false };
-  const hasAccess =
-    Boolean(isAdmin === true) ||
-    Boolean(has?.({ feature: TUTOR_FEATURE })) ||
-    Boolean((has as any)?.({ plan: "pro" })) ||
-    Boolean((has as any)?.({ plan: "cplan_3J91JCm7kGNI2K1eTg64Iugeoad" })) ||
-    Boolean(me?.proUntil && me.proUntil > Date.now());
-  return { hasTutor: hasAccess };
-}
-
 export function useTutorAccess(): TutorAccess {
   const forced = useContext(TutorAccessContext);
+  const { isLoaded, isSignedIn, has } = useAuth();
+  const shouldQuery = forced === null && isLoaded && isSignedIn;
+  const me = useQuery(api.players.me, shouldQuery ? {} : "skip");
+  const isAdmin = useQuery(api.admin.isAdmin, shouldQuery ? {} : "skip");
+  const now = useNow(60_000);
+
   if (forced !== null) return forced;
-  return useClerkTutorAccess();
+  if (!isLoaded) return { hasTutor: undefined };
+  if (!isSignedIn) return { hasTutor: false };
+
+  const checkHas = has as
+    | ((params: { feature?: string; plan?: string }) => boolean)
+    | undefined;
+  const hasAccess =
+    Boolean(isAdmin === true) ||
+    Boolean(checkHas?.({ feature: TUTOR_FEATURE })) ||
+    Boolean(checkHas?.({ plan: "pro" })) ||
+    Boolean(checkHas?.({ plan: "cplan_3J91JCm7kGNI2K1eTg64Iugeoad" })) ||
+    Boolean(me?.proUntil && me.proUntil > now);
+  return { hasTutor: hasAccess };
 }

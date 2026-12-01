@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Id } from "../../../../convex/_generated/dataModel";
 
 const state = vi.hoisted(() => ({
   authenticated: true,
@@ -13,10 +14,10 @@ import { getFunctionName } from "convex/server";
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: state.authenticated }),
-  useQuery: (queryKey: any, args: any) => {
+  useQuery: (queryKey: unknown, args: unknown) => {
     if (args === "skip" || queryKey === "skip") return undefined;
     try {
-      const name = getFunctionName(queryKey);
+      const name = getFunctionName(queryKey as Parameters<typeof getFunctionName>[0]);
       if (name === "players:me") return state.me;
       if (name === "presence:getPresence") return state.presence;
       if (name === "friends:isFriend") return state.isFriend;
@@ -24,7 +25,7 @@ vi.mock("convex/react", () => ({
     return null;
   },
   useMutation: () => vi.fn(),
-  usePreloadedQuery: (preloaded: any) => preloaded,
+  usePreloadedQuery: (preloaded: unknown) => preloaded,
 }));
 
 vi.mock("@clerk/nextjs", () => ({
@@ -37,11 +38,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: any) => (open ? <div>{children}</div> : null),
-  DialogContent: ({ children }: any) => <div>{children}</div>,
-  DialogHeader: ({ children }: any) => <div>{children}</div>,
-  DialogTitle: ({ children }: any) => <h2>{children}</h2>,
-  DialogDescription: ({ children }: any) => <p>{children}</p>,
+  Dialog: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div>{children}</div> : null),
+  DialogContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children?: React.ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
 
 const { ProfileHeaderView } = await import("../profile-header");
@@ -54,7 +55,7 @@ describe("ProfileHeaderView & Privacy Enforcement", () => {
 
   it("renders display name, username, rating, stats, and online presence", () => {
     const profile = {
-      _id: "p1",
+      _id: "p1" as Id<"players">,
       username: "abebe_b",
       displayName: "Abebe Bikila",
       avatarUrl: "https://example.com/avatar.png",
@@ -95,7 +96,7 @@ describe("ProfileHeaderView & Privacy Enforcement", () => {
     };
 
     const profile = {
-      _id: "p2",
+      _id: "p2" as Id<"players">,
       username: "almaz_a",
       displayName: "Almaz Ayana",
       avatarUrl: "https://example.com/avatar2.png",
@@ -119,7 +120,7 @@ describe("ProfileHeaderView & Privacy Enforcement", () => {
   it("does not render Payout & KYC link when viewing another player's profile", () => {
     state.me = { _id: "p_me", username: "viewer_player" };
     const otherProfile = {
-      _id: "p_other",
+      _id: "p_other" as Id<"players">,
       username: "other_player",
       displayName: "Other Player",
       avatarUrl: "https://example.com/avatar.png",
@@ -140,7 +141,7 @@ describe("ProfileHeaderView & Privacy Enforcement", () => {
   it("renders Payout & KYC link when viewing own profile", () => {
     state.me = { _id: "p_me", username: "my_user" };
     const ownProfile = {
-      _id: "p_me",
+      _id: "p_me" as Id<"players">,
       username: "my_user",
       displayName: "My User",
       avatarUrl: "https://example.com/avatar.png",

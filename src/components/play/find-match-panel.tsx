@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { RatingWindow } from "@/components/ui-kit";
 import { QUEUE_BASE_RANGE, QUEUE_WIDEN_INTERVAL_MS, queueRangeAt } from "@/lib/constants";
@@ -183,7 +184,7 @@ export interface MatchSeatViewProps {
   onStakeChange?: (stake: number) => void;
   selectedTimeControlKey?: string;
   onTimeControlChange?: (key: string) => void;
-  balance?: any;
+  balance?: { available?: number; locked?: number; total?: number } | null;
   customStakeInput?: string;
   setCustomStakeInput?: (val: string) => void;
   isCustom?: boolean;
@@ -361,7 +362,7 @@ export function DirectChallengeSeatView({
 }: {
   className?: string;
   seat?: string;
-  balance?: any;
+  balance?: { available?: number; locked?: number; total?: number } | null;
   onChallengeAccepted: (gameId: string) => void;
   initialUsername?: string;
   selectedTimeControlKey?: string;
@@ -369,7 +370,14 @@ export function DirectChallengeSeatView({
 }) {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState(initialUsername || "");
-  const [selectedPlayer, setSelectedPlayer] = useState<any | null>(null);
+  const [selectedPlayer, setSelectedPlayer] = useState<{
+    _id: Id<"players">;
+    username: string;
+    displayName?: string;
+    avatarUrl?: string;
+    rating?: number;
+    ratingHuman?: number;
+  } | null>(null);
   const [localTimeControl, setLocalTimeControl] = useState("blitz_5_0");
   const selectedTimeControl = selectedTimeControlKey ?? localTimeControl;
   const setSelectedTimeControl = onTimeControlChange ?? setLocalTimeControl;
@@ -382,33 +390,46 @@ export function DirectChallengeSeatView({
   const handledGamesRef = useRef<Set<string>>(new Set());
 
   const searchResults = useQuery(
-    (api as any).challenges?.searchPlayers,
+    api.challenges.searchPlayers,
     searchQuery.trim().length >= 2 ? { query: searchQuery.trim() } : "skip"
   );
 
-  const outgoingChallenges = useQuery((api as any).challenges?.myOutgoingChallenges, {});
-  const createChallenge = useMutation((api as any).challenges?.createChallenge);
-  const cancelChallenge = useMutation((api as any).challenges?.cancel);
+  const outgoingChallenges = useQuery(api.challenges.myOutgoingChallenges, {});
+  const createChallenge = useMutation(api.challenges.createChallenge);
+  const cancelChallenge = useMutation(api.challenges.cancel);
 
-  const activeOutgoing = outgoingChallenges?.find((c: any) => c.status === "pending");
+  const activeOutgoing = outgoingChallenges?.find((c) => c.status === "pending");
   // Only route to accepted challenges whose game is ACTIVE and has not been handled
   const acceptedOutgoing = outgoingChallenges?.find(
-    (c: any) => c.status === "accepted" && c.gameId && c.gameStatus === "active"
+    (c) => c.status === "accepted" && c.gameId && c.gameStatus === "active"
   );
+
+  const [timerNow, setTimerNow] = useState(() => Date.now());
+  const hasDeclined = Boolean(
+    outgoingChallenges?.some((c: { status: string }) => c.status === "declined"),
+  );
+  useEffect(() => {
+    if (!activeOutgoing && !hasDeclined) return;
+    const interval = setInterval(() => setTimerNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [activeOutgoing, hasDeclined]);
 
   const recentlyDeclined = outgoingChallenges?.find(
-    (c: any) => c.status === "declined" && c.respondedAt && (Date.now() - c.respondedAt < 300000)
+    (c: { status: string; respondedAt?: number }) =>
+      c.status === "declined" && c.respondedAt && timerNow - c.respondedAt < 300000,
   );
 
-  // If initialUsername is provided, pre-select player once search results arrive
-  useEffect(() => {
-    if (initialUsername && searchResults && searchResults.length > 0 && !selectedPlayer) {
-      const match = searchResults.find(
-        (p: any) => p.username.toLowerCase() === initialUsername.toLowerCase()
-      );
-      if (match) setSelectedPlayer(match);
+  // If initialUsername is provided, pre-select player once search results arrive (render-time sync)
+  const [autoMatchedInitial, setAutoMatchedInitial] = useState(false);
+  if (!autoMatchedInitial && initialUsername && searchResults && searchResults.length > 0 && !selectedPlayer) {
+    const match = searchResults.find(
+      (p: { username: string }) => p.username.toLowerCase() === initialUsername.toLowerCase(),
+    );
+    if (match) {
+      setAutoMatchedInitial(true);
+      setSelectedPlayer(match);
     }
-  }, [initialUsername, searchResults, selectedPlayer]);
+  }
 
   useEffect(() => {
     if (acceptedOutgoing?.gameId) {
@@ -427,13 +448,6 @@ export function DirectChallengeSeatView({
       onChallengeAccepted(acceptedOutgoing.gameId);
     }
   }, [acceptedOutgoing, onChallengeAccepted]);
-
-  const [timerNow, setTimerNow] = useState(Date.now());
-  useEffect(() => {
-    if (!activeOutgoing) return;
-    const interval = setInterval(() => setTimerNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, [activeOutgoing]);
 
   const remainingMs = activeOutgoing
     ? Math.max(0, 10 * 60 * 1000 - (timerNow - activeOutgoing.createdAt))
@@ -463,18 +477,18 @@ export function DirectChallengeSeatView({
       setSelectedPlayer(null);
       setSearchQuery("");
       setIsCustomStake(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to send challenge"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleCancelChallenge = async (id: string) => {
+  const handleCancelChallenge = async (id: Id<"challenges">) => {
     try {
       await cancelChallenge({ challengeId: id });
       toast.success("Challenge cancelled and any staked balance refunded");
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to cancel challenge"));
     }
   };
@@ -573,15 +587,11 @@ export function DirectChallengeSeatView({
                     No players matching &quot;{searchQuery}&quot; found.
                   </p>
                 ) : (
-                  searchResults.map((player: any) => (
+                  searchResults.map((player) => (
                     <div
                       key={player._id}
                       onClick={() => setSelectedPlayer(player)}
-                      className={`flex items-center justify-between gap-2 p-2 rounded-xl cursor-pointer transition-colors ${
-                        selectedPlayer?._id === player._id
-                          ? "bg-primary/15 border border-primary/30"
-                          : "hover:bg-muted/50"
-                      }`}
+                      className="flex items-center justify-between gap-2 p-2 rounded-xl cursor-pointer transition-colors hover:bg-muted/50"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Avatar className="size-7 shrink-0">
@@ -597,8 +607,8 @@ export function DirectChallengeSeatView({
                           </p>
                         </div>
                       </div>
-                      <Button size="xs" variant={selectedPlayer?._id === player._id ? "default" : "outline"} className="shrink-0">
-                        {selectedPlayer?._id === player._id ? "Selected" : "Pick"}
+                      <Button size="xs" variant="outline" className="shrink-0">
+                        Pick
                       </Button>
                     </div>
                   ))
@@ -748,16 +758,16 @@ export function FindMatchPanel({
   const modeParam = searchParams?.get("mode");
 
   const status = useQuery(api.queue.myStatus, enabled ? {} : "skip");
-  const balance = useQuery(api.wallets?.getBalance as any, enabled ? {} : "skip");
+  const balance = useQuery(api.wallets.getBalance, enabled ? {} : "skip");
   const join = useMutation(api.queue.join);
   const leave = useMutation(api.queue.leave);
 
   // Challenges queries & mutations
   const incomingChallenges = useQuery(
-    (api as any).challenges?.myIncomingChallenges,
+    api.challenges.myIncomingChallenges,
     enabled ? {} : "skip"
   );
-  const respondChallenge = useMutation((api as any).challenges?.respond);
+  const respondChallenge = useMutation(api.challenges.respond);
 
   const [matchMode, setMatchMode] = useState<"quick" | "direct">(
     challengeUser || modeParam === "direct" ? "direct" : "quick"
@@ -814,7 +824,7 @@ export function FindMatchPanel({
         await join({
           stake: selectedStake > 0 ? selectedStake : undefined,
           timeControlKey: selectedTimeControl !== "unlimited" ? selectedTimeControl : undefined,
-        } as any);
+        });
       }
     } catch (error) {
       queuedRef.current = inQueue;
@@ -824,28 +834,28 @@ export function FindMatchPanel({
     }
   }
 
-  const handleAcceptIncoming = async (challengeId: string) => {
+  const handleAcceptIncoming = async (challengeId: Id<"challenges">) => {
     try {
       const res = await respondChallenge({ challengeId, accept: true });
-      if (res?.gameId) {
+      if (res.status === "accepted" && res.gameId) {
         toast.success("Challenge accepted! Match starting...");
         router.push(`/game/${res.gameId}`);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to accept challenge"));
     }
   };
 
-  const handleDeclineIncoming = async (challengeId: string) => {
+  const handleDeclineIncoming = async (challengeId: Id<"challenges">) => {
     try {
       await respondChallenge({ challengeId, accept: false });
       toast.success("Challenge declined");
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to decline challenge"));
     }
   };
 
-  const [incomingNow, setIncomingNow] = useState(Date.now());
+  const [incomingNow, setIncomingNow] = useState(() => Date.now());
   useEffect(() => {
     if (!incomingChallenges || incomingChallenges.length === 0) return;
     const interval = setInterval(() => setIncomingNow(Date.now()), 1000);
@@ -857,7 +867,7 @@ export function FindMatchPanel({
       {/* Live Incoming Challenge Prompt */}
       {incomingChallenges && incomingChallenges.length > 0 && (
         <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 shadow-sm space-y-3 animate-in fade-in duration-200">
-          {incomingChallenges.map((c: any) => {
+          {incomingChallenges.map((c) => {
             const incomingRemainingMs = Math.max(0, 10 * 60 * 1000 - (incomingNow - c.createdAt));
             return (
               <div key={c._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -870,7 +880,7 @@ export function FindMatchPanel({
                   </Avatar>
                   <div>
                     <p className="text-xs font-bold text-foreground">
-                      ⚔️ <strong>{c.fromPlayer?.username}</strong> ({formatRating(c.fromPlayer?.ratingHuman)}) challenged you!
+                      ⚔️ <strong>{c.fromPlayer?.username}</strong> ({formatRating(c.fromPlayer?.ratingHuman ?? 1200)}) challenged you!
                     </p>
                     <div className="flex flex-wrap items-center gap-2 mt-0.5">
                       {c.timeControlKey && (
@@ -949,7 +959,7 @@ export function FindMatchPanel({
           myRating={myRating}
           pending={pending}
           flash={flash}
-          stake={(status as any)?.stake || selectedStake}
+          stake={(status && "stake" in status ? status.stake : undefined) || selectedStake}
           onCancel={toggle}
           onPlayAi={onPlayAi}
         />

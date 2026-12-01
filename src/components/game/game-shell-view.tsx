@@ -78,7 +78,8 @@ import "./game.css";
 function playLowTimeWarningSound() {
   if (typeof window === "undefined") return;
   try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const audioWindow = window as Window & { webkitAudioContext?: typeof AudioContext };
+    const AudioContextClass = window.AudioContext || audioWindow.webkitAudioContext;
     if (!AudioContextClass) return;
     const ctx = new AudioContextClass();
     const now = ctx.currentTime;
@@ -383,11 +384,13 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
       : tab === "chat";
 
   const [lastReadIncoming, setLastReadIncoming] = useState(incomingCount);
+  if (isChatOpen && lastReadIncoming !== incomingCount) {
+    setLastReadIncoming(incomingCount);
+  }
 
-  // When chat is open, immediately mark all current incoming messages as read so the badge clears
+  // When chat is open, mark opponent messages read in backend without cascading setState
   useEffect(() => {
     if (isChatOpen) {
-      setLastReadIncoming(incomingCount);
       meta.playerChat?.markAsRead?.();
     }
   }, [isChatOpen, incomingCount, meta.playerChat]);
@@ -419,8 +422,9 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
   useEffect(() => {
     let wasFs = false;
     const onFullscreenChange = () => {
+      const webkitDoc = document as Document & { webkitFullscreenElement?: Element | null };
       const isFs = Boolean(
-        document.fullscreenElement || (document as any).webkitFullscreenElement,
+        document.fullscreenElement || webkitDoc.webkitFullscreenElement,
       );
       if (wasFs && !isFs && useUiStore.getState().layoutMode === "focus") {
         useUiStore.getState().setLayoutMode("default");
@@ -484,12 +488,10 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
     },
   });
 
-  if (game === null || view === null) return null;
-
   /* -------------------------------------------------------------- derived */
 
   const seat = seatOf(viewerRole);
-  const active = game.status === "active";
+  const active = Boolean(game && game.status === "active");
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -531,7 +533,7 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
       ? Math.max(0, Math.ceil((ABANDON_TIMEOUT_MS - (now - game.lastMoveAt)) / 1000))
       : null;
 
-  const isMyTurn = seat === "both" || (seat !== null && seat === game.turn);
+  const isMyTurn = seat === "both" || (seat !== null && seat === game?.turn);
   const lowTimeAlertedRef = useRef(false);
 
   useEffect(() => {
@@ -562,7 +564,7 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
     }
   }, [active, turnCountdown, actions]);
 
-  const finished = game.status !== "active" && game.status !== "waiting";
+  const finished = Boolean(game && game.status !== "active" && game.status !== "waiting");
   const wasFinishedRef = useRef(finished);
   useEffect(() => {
     if (finished && !wasFinishedRef.current) {
@@ -570,6 +572,12 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
     }
     wasFinishedRef.current = finished;
   }, [finished]);
+
+  const gameMoves = game?.moves;
+  const opening = useMemo(() => (gameMoves ? detectOpening(gameMoves) : null), [gameMoves]);
+
+  if (game === null || view === null) return null;
+
   const totalPlies = game.moves.length;
   const near: Colour = orientation;
   const far: Colour = orientation === "w" ? "b" : "w";
@@ -583,8 +591,6 @@ export function GameShellView({ controller, viewerRole, meta }: GameShellViewPro
         blackName: view.blackName,
       })
     : null;
-
-  const opening = useMemo(() => detectOpening(game.moves), [game.moves]);
 
 
   const systemChips: ChatSystemChip[] = [

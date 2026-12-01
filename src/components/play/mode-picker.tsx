@@ -23,6 +23,7 @@ import { preloadBoard3D } from "@/components/board3d/board-3d-loader";
 import { DEFAULT_ROOM } from "@/lib/rooms";
 import type { Colour, Difficulty, GameId, RoomPresetId } from "@/lib/types";
 import { describeConvexError } from "@/components/providers/convex-errors";
+import { isFeatureEnabled } from "@/lib/feature-flags";
 import { cn } from "@/lib/ui";
 import "./play.css";
 
@@ -224,7 +225,6 @@ export function ModePicker() {
             You have a game in progress. Finish or resign it before starting another.
           </p>
           <Link
-            prefetch={true}
             href={`/game/${activeGameId}`}
             className={cn(buttonVariants({ size: "lg" }), "cursor-pointer py-2")}
           >
@@ -300,22 +300,26 @@ export function ModePicker() {
           ) : null}
           <RoomRow active={roomPreset} onSelect={chooseRoom} disabled={roomBusy} />
           <div className="flex flex-col gap-2">
-            <Link
-              prefetch={true}
-              href="/puzzles"
-              className={cn(buttonVariants({ variant: "outline" }), "w-full flex items-center justify-center gap-2 text-xs font-bold")}
-            >
-              <Target className="size-4 text-amber-500" />
-              Tactical Puzzles
-            </Link>
-            <Link
-              prefetch={true}
-              href="/tournaments"
-              className={cn(buttonVariants({ variant: "outline" }), "w-full flex items-center justify-center gap-2 text-xs font-bold")}
-            >
-              <Trophy className="size-4 text-indigo-500" />
-              Tournaments &amp; Arenas
-            </Link>
+            {isFeatureEnabled("puzzles") && (
+              <Link
+                prefetch={true}
+                href="/puzzles"
+                className={cn(buttonVariants({ variant: "outline" }), "w-full flex items-center justify-center gap-2 text-xs font-bold")}
+              >
+                <Target className="size-4 text-amber-500" />
+                Tactical Puzzles
+              </Link>
+            )}
+            {isFeatureEnabled("tournaments") && (
+              <Link
+                prefetch={true}
+                href="/tournaments"
+                className={cn(buttonVariants({ variant: "outline" }), "w-full flex items-center justify-center gap-2 text-xs font-bold")}
+              >
+                <Trophy className="size-4 text-indigo-500" />
+                Tournaments &amp; Arenas
+              </Link>
+            )}
             <a
               href="#at-the-boards"
               className={cn(buttonVariants({ variant: "outline" }), "w-full flex items-center justify-center gap-2 text-xs font-bold")}
@@ -324,7 +328,6 @@ export function ModePicker() {
               Watch live games
             </a>
             <Link
-              prefetch={true}
               href="/settings"
               className={cn(buttonVariants({ variant: "ghost" }), "w-full text-muted-foreground")}
             >

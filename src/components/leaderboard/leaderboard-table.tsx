@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useConvexAuth, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { PaginationControls } from "@/components/ui/pagination-controls";
@@ -166,15 +167,19 @@ export function LeaderboardBody({
               avatarUrl: row.avatarUrl,
               record: formatRecord(row),
             }))}
-            renderName={(entry) => (
-              <Link
-                prefetch={true}
-                href={profileHref(entry.name)}
-                className={cn("rounded-sm hover:text-primary transition-colors", focusRing)}
-              >
-                {entry.name}
-              </Link>
-            )}
+            renderName={(entry) =>
+              isAuthenticated ? (
+                <Link
+                  prefetch={true}
+                  href={profileHref(entry.name)}
+                  className={cn("rounded-sm hover:text-primary transition-colors", focusRing)}
+                >
+                  {entry.name}
+                </Link>
+              ) : (
+                <span>{entry.name}</span>
+              )
+            }
           />
         </section>
       )}
@@ -307,13 +312,19 @@ export function LeaderboardBody({
                   {/* Username, You Badge & W-D-L Record */}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <Link
-                        prefetch={true}
-                        href={profileHref(row.username)}
-                        className="font-bold text-xs text-foreground truncate max-w-[130px] xs:max-w-[170px] hover:text-primary transition-colors"
-                      >
-                        {row.username}
-                      </Link>
+                      {isAuthenticated ? (
+                        <Link
+                          prefetch={false}
+                          href={profileHref(row.username)}
+                          className="font-bold text-xs text-foreground truncate max-w-[130px] xs:max-w-[170px] hover:text-primary transition-colors"
+                        >
+                          {row.username}
+                        </Link>
+                      ) : (
+                        <span className="font-bold text-xs text-foreground truncate max-w-[130px] xs:max-w-[170px]">
+                          {row.username}
+                        </span>
+                      )}
                       {isMe && (
                         <span className="text-[9px] bg-primary/20 text-primary px-1.5 py-0.2 rounded font-black tracking-wide">
                           YOU
@@ -348,14 +359,16 @@ export function LeaderboardBody({
                     </div>
                   </div>
 
-                  <Link
-                    prefetch={true}
-                    href={profileHref(row.username)}
-                    className="p-1 rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 transition-colors"
-                    title="View Profile"
-                  >
-                    <ChevronRight className="size-4" />
-                  </Link>
+                  {isAuthenticated ? (
+                    <Link
+                      prefetch={false}
+                      href={profileHref(row.username)}
+                      className="p-1 rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 transition-colors"
+                      title="View Profile"
+                    >
+                      <ChevronRight className="size-4" />
+                    </Link>
+                  ) : null}
                 </div>
               </div>
             );
@@ -414,28 +427,44 @@ export function LeaderboardBody({
 
                     {/* Player Column */}
                     <td className="py-3.5 px-4">
-                      <Link
-                        prefetch={true}
-                        href={profileHref(row.username)}
-                        className="flex items-center gap-3 group-hover:text-primary transition-colors"
-                      >
-                        <Avatar className="size-8 border border-border/70">
-                          <AvatarImage src={row.avatarUrl} alt="" />
-                          <AvatarFallback className="font-bold text-xs">
-                            {initials(row.username)}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-bold text-sm text-foreground group-hover:text-primary truncate">
-                            {row.username}
-                          </span>
-                          {isMe && (
-                            <span className="text-[10px] bg-primary/20 text-primary px-1.5 py-0.2 rounded font-black">
-                              YOU
+                      {isAuthenticated ? (
+                        <Link
+                          prefetch={false}
+                          href={profileHref(row.username)}
+                          className="flex items-center gap-3 group-hover:text-primary transition-colors"
+                        >
+                          <Avatar className="size-8 border border-border/70">
+                            <AvatarImage src={row.avatarUrl} alt={`${row.username} avatar`} />
+                            <AvatarFallback className="font-bold text-xs">
+                              {initials(row.username)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-sm text-foreground group-hover:text-primary truncate">
+                              {row.username}
                             </span>
-                          )}
+                            {isMe && (
+                              <span className="text-[10px] bg-primary/20 text-primary px-1.5 py-0.2 rounded font-black">
+                                YOU
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      ) : (
+                        <div className="flex items-center gap-3">
+                          <Avatar className="size-8 border border-border/70">
+                            <AvatarImage src={row.avatarUrl} alt={`${row.username} avatar`} />
+                            <AvatarFallback className="font-bold text-xs">
+                              {initials(row.username)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-sm text-foreground truncate">
+                              {row.username}
+                            </span>
+                          </div>
                         </div>
-                      </Link>
+                      )}
                     </td>
 
                     {/* Rating Column */}
@@ -483,14 +512,16 @@ export function LeaderboardBody({
 
                     {/* Action Column */}
                     <td className="py-3.5 px-4 text-center">
-                      <Link
-                        prefetch={true}
-                        href={profileHref(row.username)}
-                        className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-block"
-                        title="View Profile"
-                      >
-                        <ArrowUpRight className="size-4" />
-                      </Link>
+                      {isAuthenticated ? (
+                        <Link
+                          prefetch={false}
+                          href={profileHref(row.username)}
+                          className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-all inline-block"
+                          title="View Profile"
+                        >
+                          <ArrowUpRight className="size-4" />
+                        </Link>
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -526,7 +557,19 @@ export function LeaderboardBody({
   );
 }
 
-function LeaderboardPool({ filter }: { filter: LeaderboardFilter }) {
+export type LeaderboardPaginatedResult = FunctionReturnType<
+  typeof api.leaderboard.topPaginated
+>;
+
+function LeaderboardPool({
+  filter,
+  initialPage = null,
+  initialPodium = null,
+}: {
+  filter: LeaderboardFilter;
+  initialPage?: LeaderboardPaginatedResult | null;
+  initialPodium?: LeaderboardRow[] | null;
+}) {
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
@@ -538,13 +581,17 @@ function LeaderboardPool({ filter }: { filter: LeaderboardFilter }) {
   }, [searchQuery, debouncedSearch]);
 
   const pagination = useCursorPagination(`${filter}:${debouncedSearch}`);
-  const rowsPage = useQuery(api.leaderboard.topPaginated, {
+  const liveRowsPage = useQuery(api.leaderboard.topPaginated, {
     filter,
     page: pagination.page,
     pageSize: 10,
     search: debouncedSearch || undefined,
   });
-  const podiumRows = useQuery(api.leaderboard.top, { filter, limit: 3 });
+  const livePodiumRows = useQuery(api.leaderboard.top, { filter, limit: 3 });
+
+  const canUseInitial = filter === "all" && pagination.page === 1 && !debouncedSearch;
+  const rowsPage = liveRowsPage ?? (canUseInitial ? initialPage ?? undefined : undefined);
+  const podiumRows = livePodiumRows ?? (canUseInitial ? initialPodium ?? undefined : undefined);
 
   if (rowsPage === undefined) {
     return (
@@ -591,7 +638,13 @@ function LeaderboardPool({ filter }: { filter: LeaderboardFilter }) {
   );
 }
 
-export function LeaderboardTable() {
+export function LeaderboardTable({
+  initialAllPage = null,
+  initialAllPodium = null,
+}: {
+  initialAllPage?: LeaderboardPaginatedResult | null;
+  initialAllPodium?: LeaderboardRow[] | null;
+} = {}) {
   const [filter, setFilter] = useState<LeaderboardFilter>("all");
 
   return (
@@ -607,7 +660,11 @@ export function LeaderboardTable() {
 
       {POOL_TABS.map((tab) => (
         <TabsContent key={tab.value} value={tab.value} className="mt-4 sm:mt-6">
-          <LeaderboardPool filter={tab.value} />
+          <LeaderboardPool
+            filter={tab.value}
+            initialPage={tab.value === "all" ? initialAllPage : null}
+            initialPodium={tab.value === "all" ? initialAllPodium : null}
+          />
         </TabsContent>
       ))}
     </Tabs>

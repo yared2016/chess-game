@@ -26,6 +26,8 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { cn } from "@/lib/ui";
+import { isFeatureEnabled } from "@/lib/feature-flags";
+import { FeatureDisabledView } from "@/components/common/feature-disabled-view";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 
 function formatCountdown(targetMs: number) {
@@ -41,28 +43,35 @@ function formatCountdown(targetMs: number) {
   return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
 }
 
+/** Isolated countdown leaf so the 1-second timer only re-renders the clock text. */
+function TournamentCountdown({ targetMs }: { targetMs: number }) {
+  const [label, setLabel] = useState<string>(() => formatCountdown(targetMs));
+
+  useEffect(() => {
+    const update = () => setLabel(formatCountdown(targetMs));
+    update();
+    const interval = setInterval(update, 1000);
+    return () => clearInterval(interval);
+  }, [targetMs]);
+
+  return <>{label}</>;
+}
+
 export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tournaments"> }) {
+  const tournamentsEnabled = isFeatureEnabled("tournaments");
   const router = useRouter();
-  const tournament = useQuery(api.tournaments.getTournament, { tournamentId });
+  const tournament = useQuery(
+    api.tournaments.getTournament,
+    tournamentsEnabled ? { tournamentId } : "skip",
+  );
   const joinMutation = useMutation(api.tournaments.joinTournament);
   const leaveMutation = useMutation(api.tournaments.leaveTournament);
   const setPausedMutation = useMutation(api.tournaments.setPaused);
   const pairNextMatchMutation = useMutation(api.tournaments.pairNextMatch);
 
-  const [timeLeft, setTimeLeft] = useState<string>("");
   const [isPairing, setIsPairing] = useState<boolean>(false);
   const [standingsPage, setStandingsPage] = useState(1);
   const [matchesPage, setMatchesPage] = useState(1);
-
-  // Live countdown clock ticker
-  useEffect(() => {
-    if (!tournament) return;
-    const target = tournament.status === "upcoming" ? tournament.startsAt : tournament.endsAt;
-    const update = () => setTimeLeft(formatCountdown(target));
-    update();
-    const interval = setInterval(update, 1000);
-    return () => clearInterval(interval);
-  }, [tournament]);
 
   const isJoined = Boolean(tournament?.myParticipant);
   const isPaused = Boolean(tournament?.myParticipant?.isPaused);
@@ -72,8 +81,8 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
     try {
       await joinMutation({ tournamentId });
       toast.success("Joined tournament arena! You are ready to play.", { icon: "⚔️" });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to join tournament");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to join tournament");
     }
   };
 
@@ -81,8 +90,8 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
     try {
       await leaveMutation({ tournamentId });
       toast.info("Left tournament");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to leave");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to leave");
     }
   };
 
@@ -90,8 +99,8 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
     try {
       await setPausedMutation({ tournamentId, paused: !isPaused });
       toast.info(isPaused ? "Resumed! You are ready for matches." : "Paused — take a break!");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to toggle pause");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to toggle pause");
     }
   };
 
@@ -105,12 +114,16 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
       } else {
         toast.info(res.message || "Looking for available opponent in the arena...", { icon: "⏳" });
       }
-    } catch (err: any) {
-      toast.error(err.message || "Failed to find match");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to find match");
     } finally {
       setIsPairing(false);
     }
   };
+
+  if (!tournamentsEnabled) {
+    return <FeatureDisabledView feature="tournaments" />;
+  }
 
   if (tournament === undefined) {
     return (
@@ -206,7 +219,13 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
                 <span>{isActive ? "Remaining" : isUpcoming ? "Starts In" : "Status"}</span>
               </div>
               <div className="text-base sm:text-xl font-black font-mono text-foreground mt-0.5">
-                {isCompleted ? "Finished" : timeLeft}
+                {isCompleted ? (
+                  "Finished"
+                ) : (
+                  <TournamentCountdown
+                    targetMs={isUpcoming ? tournament.startsAt : tournament.endsAt}
+                  />
+                )}
               </div>
             </div>
 
@@ -282,7 +301,9 @@ export function TournamentArenaView({ tournamentId }: { tournamentId: Id<"tourna
                 <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
                   <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs font-bold">
                     <Sparkles className="size-3.5" />
-                    <span>Registered — Starts in {timeLeft}</span>
+                    <span>
+                      Registered — Starts in <TournamentCountdown targetMs={tournament.startsAt} />
+                    </span>
                   </div>
                   <Button
                     variant="ghost"

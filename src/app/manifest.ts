@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
+import { DEFAULT_SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Abay Chess",
-    short_name: "Abay Chess",
-    description: "Online 3D chess platform with real-time matchmaking, an AI opponent and custom rooms.",
+    name: SITE_NAME,
+    short_name: SITE_NAME,
+    description: DEFAULT_SITE_DESCRIPTION,
     start_url: "/",
     display: "standalone",
     orientation: "any",

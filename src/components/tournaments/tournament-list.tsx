@@ -1,9 +1,9 @@
 // src/components/tournaments/tournament-list.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import {
   Trophy,
@@ -13,25 +13,25 @@ import {
   Sparkles,
   Swords,
   Radio,
-  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
 import { cn } from "@/lib/ui";
+import { isFeatureEnabled } from "@/lib/feature-flags";
+import { FeatureDisabledView } from "@/components/common/feature-disabled-view";
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 
 export function TournamentList() {
+  const tournamentsEnabled = isFeatureEnabled("tournaments");
   const [viewMode, setViewMode] = useState<"listings" | "history">("listings");
   const [filter, setFilter] = useState<"all" | "active" | "upcoming" | "completed">("all");
-  const [isGenerating, setIsGenerating] = useState(false);
 
   const listingsPagination = useCursorPagination(`tournaments:${filter}`);
   const historyPagination = useCursorPagination("my-tournament-history");
 
   const tournamentsPage = useQuery(
     api.tournaments.listTournamentsPaginated,
-    viewMode === "listings"
+    tournamentsEnabled && viewMode === "listings"
       ? {
           status: filter === "all" ? undefined : filter,
           page: listingsPagination.page,
@@ -41,7 +41,7 @@ export function TournamentList() {
   );
   const myHistoryPage = useQuery(
     api.tournaments.myTournamentHistoryPaginated,
-    viewMode === "history"
+    tournamentsEnabled && viewMode === "history"
       ? {
           page: historyPagination.page,
           pageSize: 10,
@@ -51,32 +51,10 @@ export function TournamentList() {
   const tournaments = tournamentsPage?.items;
   const listingsMeta = listingsPagination.bindResult(tournamentsPage);
   const historyMeta = historyPagination.bindResult(myHistoryPage);
-  const seedMutation = useMutation(api.tournaments.seedTournaments);
 
-  // Auto seed if empty
-  useEffect(() => {
-    if (
-      viewMode === "listings" &&
-      tournaments &&
-      tournaments.length === 0 &&
-      tournamentsPage?.totalCount === 0 &&
-      filter === "all"
-    ) {
-      seedMutation({}).catch(console.error);
-    }
-  }, [viewMode, tournaments, tournamentsPage?.totalCount, filter, seedMutation]);
-
-  const handleGenerateTournaments = async () => {
-    setIsGenerating(true);
-    try {
-      await seedMutation({});
-      toast.success("Live arena tournament launched! Ready to play.", { icon: "⚔️" });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to generate tournaments");
-    } finally {
-      setIsGenerating(false);
-    }
-  };
+  if (!tournamentsEnabled) {
+    return <FeatureDisabledView feature="tournaments" />;
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -125,17 +103,6 @@ export function TournamentList() {
               My History
             </button>
           </div>
-
-          {/* Quick Generator Button */}
-          <Button
-            size="sm"
-            onClick={handleGenerateTournaments}
-            disabled={isGenerating}
-            className="rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-          >
-            <Zap className="size-3.5 text-amber-300" />
-            <span>{isGenerating ? "Launching..." : "Launch Live Arena"}</span>
-          </Button>
 
           {/* Filter Tabs: Responsive 4-Column Grid on Mobile (Zero Horizontal Scrolling) & Flex on Desktop */}
           {viewMode === "listings" && (
@@ -254,18 +221,19 @@ export function TournamentList() {
           </h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
             {filter === "active"
-              ? "There is no live arena tournament currently active. Click below to launch a new live 3+0 Blitz Arena immediately!"
-              : "Check back soon for upcoming arena tournaments or launch a fresh live competitive arena."}
+              ? "There is no live arena tournament currently active. Check back soon or browse all tournaments."
+              : "Check back soon for upcoming arena tournaments."}
           </p>
-          <Button
-            size="sm"
-            disabled={isGenerating}
-            onClick={handleGenerateTournaments}
-            className="rounded-xl mt-2 font-bold cursor-pointer"
-          >
-            <Zap className="size-3.5 text-amber-300 mr-1.5" />
-            <span>{isGenerating ? "Launching Arena..." : "Launch Live Arena"}</span>
-          </Button>
+          {filter !== "all" && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setFilter("all")}
+              className="rounded-xl mt-2 font-bold cursor-pointer"
+            >
+              View All Tournaments
+            </Button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">

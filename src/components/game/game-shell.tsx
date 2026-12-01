@@ -205,10 +205,17 @@ export function GameShell({ gameId, initialView }: GameShellProps) {
     mode === "online" && finished ? { gameId } : "skip"
   );
   useEffect(() => {
-    if (rematch?.status === "accepted" && rematch.gameId) {
+    const rematchLive =
+      rematch?.gameStatus === "active" || rematch?.gameStatus === "waiting";
+    if (
+      rematch?.status === "accepted" &&
+      rematch.gameId &&
+      rematch.gameId !== gameId &&
+      rematchLive
+    ) {
       router.push(`/game/${rematch.gameId}`);
     }
-  }, [rematch?.status, rematch?.gameId, router]);
+  }, [rematch?.status, rematch?.gameId, rematch?.gameStatus, gameId, router]);
 
   const createAiGame = useMutation(api.games.createAiGame);
   const createLocalGame = useMutation(api.games.createLocalGame);

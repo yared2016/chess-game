@@ -46,7 +46,7 @@ export function usePuzzleController({
   const [hintsRevealed, setHintsRevealed] = useState<number>(0);
   const [trackerState, setTrackerState] = useState<PieceTrackerState>(EMPTY_PIECE_TRACKER_STATE);
 
-  const startTimeRef = useRef<number>(Date.now());
+  const startTimeRef = useRef<number>(0);
   const chessRef = useRef<Chess>(new Chess(puzzle.fen));
   const opponentTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -56,13 +56,11 @@ export function usePuzzleController({
     return c.turn() as Colour;
   }, [puzzle.fen]);
 
-  // Reset state when puzzle changes
-  useEffect(() => {
-    if (opponentTimerRef.current) {
-      clearTimeout(opponentTimerRef.current);
-    }
-    const c = new Chess(puzzle.fen);
-    chessRef.current = c;
+  // Adjust local puzzle state when active puzzle changes (derived from props pattern)
+  const puzzleSyncKey = `${puzzle.puzzleId}:${puzzle.fen}`;
+  const [syncedPuzzleKey, setSyncedPuzzleKey] = useState<string>(puzzleSyncKey);
+  if (syncedPuzzleKey !== puzzleSyncKey) {
+    setSyncedPuzzleKey(puzzleSyncKey);
     setFen(puzzle.fen);
     setCurrentPlyIndex(0);
     setStatus("playing");
@@ -70,22 +68,27 @@ export function usePuzzleController({
     setLastMove(null);
     setPromotionPrompt(null);
     setHintsRevealed(0);
-    startTimeRef.current = Date.now();
-
     const turnName = orientation === "w" ? "White" : "Black";
     setStatusMessage(`${turnName} to move — ${puzzle.description}`);
+    setTrackerState(derivePieces(EMPTY_PIECE_TRACKER_STATE, puzzle.fen, 0, () => null));
+  }
 
-    const initial = derivePieces(EMPTY_PIECE_TRACKER_STATE, puzzle.fen, 0, () => null);
-    setTrackerState(initial);
+  // Keep imperative chess engine instance, timer cleanup, and start clock synchronized
+  useEffect(() => {
+    if (opponentTimerRef.current) {
+      clearTimeout(opponentTimerRef.current);
+    }
+    chessRef.current = new Chess(puzzle.fen);
+    startTimeRef.current = Date.now();
 
     return () => {
       if (opponentTimerRef.current) {
         clearTimeout(opponentTimerRef.current);
       }
     };
-  }, [puzzle.puzzleId, puzzle.fen, puzzle.description, orientation]);
+  }, [puzzle.puzzleId, puzzle.fen]);
 
-  const turn = useMemo(() => chessRef.current.turn() as Colour, [fen]);
+  const turn = useMemo(() => new Chess(fen).turn() as Colour, [fen]);
   const checkSquare = useMemo(() => checkSquareOf(fen), [fen]);
 
   const legalTargets: LegalTarget[] = useMemo(() => {
@@ -108,12 +111,12 @@ export function usePuzzleController({
         }
       }
     }
-    const w: any[] = [];
-    const b: any[] = [];
+    const w: CapturedPieces["w"] = [];
+    const b: CapturedPieces["b"] = [];
     for (const [k, count] of Object.entries(counts)) {
       for (let i = 0; i < Math.max(0, count); i++) {
-        if (k === k.toUpperCase()) b.push(k.toLowerCase());
-        else w.push(k);
+        if (k === k.toUpperCase()) b.push(k.toLowerCase() as CapturedPieces["b"][number]);
+        else w.push(k as CapturedPieces["w"][number]);
       }
     }
     return { w, b };
@@ -160,7 +163,7 @@ export function usePuzzleController({
         to,
         san: playedSan,
         colour: moveResult.color as Colour,
-        captured: moveResult.captured as any,
+        captured: moveResult.captured as LastMove["captured"],
       };
       setLastMove(moveObj);
 
@@ -197,7 +200,7 @@ export function usePuzzleController({
                 to: oppMove.to as SquareId,
                 san: oppMove.san,
                 colour: oppMove.color as Colour,
-                captured: oppMove.captured as any,
+                captured: oppMove.captured as LastMove["captured"],
               };
               setLastMove(oppLastMove);
 

@@ -14,6 +14,10 @@ vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ isLoaded: true, isSignedIn: false, has: undefined }),
 }));
 
+vi.mock("convex/react", () => ({
+  useQuery: () => undefined,
+}));
+
 const { TutorAccessProvider } = await import("../access");
 const { TutorPanelView } = await import("../tutor-panel");
 const { useTutorStore } = await import("@/lib/stores/tutor-store");

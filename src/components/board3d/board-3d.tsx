@@ -264,6 +264,9 @@ export default function Board3D(props: Board3DProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const pauseWhenOffscreen = showcase?.pauseWhenOffscreen ?? false;
   const [offscreen, setOffscreen] = useState(false);
+  const [tabHidden, setTabHidden] = useState(
+    () => typeof document !== "undefined" && document.visibilityState === "hidden",
+  );
   useEffect(() => {
     if (!pauseWhenOffscreen) return;
     const node = wrapperRef.current;
@@ -278,7 +281,15 @@ export default function Board3D(props: Board3DProps) {
     observer.observe(node);
     return () => observer.disconnect();
   }, [pauseWhenOffscreen]);
-  const paused = pauseWhenOffscreen && offscreen;
+  useEffect(() => {
+    if (!pauseWhenOffscreen || typeof document === "undefined") return;
+    const onVisibility = () => {
+      setTabHidden(document.visibilityState === "hidden");
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [pauseWhenOffscreen]);
+  const paused = pauseWhenOffscreen && (offscreen || tabHidden);
 
   // THE OTHER WAY THE BOARD ENDS UP BLANK, and it happens before a frame is ever on the
   // table. fiber's <Canvas> measures its own wrapper with react-use-measure and only

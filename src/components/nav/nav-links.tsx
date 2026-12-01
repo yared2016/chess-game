@@ -2,25 +2,35 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { isFeatureEnabled, type FeatureFlagKey } from "@/lib/feature-flags";
 import { cn, focusRing } from "@/lib/ui";
 
 export interface NavLink {
   href: string;
   label: string;
   className?: string;
+  featureFlag?: FeatureFlagKey;
 }
 
-/** Shown once the player is signed in. */
-export const NAV_LINKS: NavLink[] = [
+const ALL_NAV_LINKS: NavLink[] = [
   { href: "/play", label: "Play" },
   { href: "/players", label: "Players" },
-  { href: "/puzzles", label: "Puzzles" },
-  { href: "/tournaments", label: "Tournaments" },
+  { href: "/puzzles", label: "Puzzles", featureFlag: "puzzles" },
+  { href: "/tournaments", label: "Tournaments", featureFlag: "tournaments" },
   { href: "/leaderboard", label: "Leaderboard" },
 ];
 
-/** Shown to guests — only routes the proxy does not gate (§G). */
+/** Shown once the player is signed in, omitting temporarily disabled features. */
+export const NAV_LINKS: NavLink[] = ALL_NAV_LINKS.filter(
+  (link) => !link.featureFlag || isFeatureEnabled(link.featureFlag),
+);
+
+/** Shown to guests — public, crawlable discovery routes plus Leaderboard. */
 export const PUBLIC_NAV_LINKS: NavLink[] = [
+  { href: "/online-chess", label: "Multiplayer" },
+  { href: "/ai-chess", label: "AI Chess" },
+  { href: "/ethiopia", label: "Ethiopia" },
+  { href: "/guides", label: "Guides", className: "hidden sm:inline-flex" },
   { href: "/leaderboard", label: "Leaderboard" },
 ];
 
@@ -45,7 +55,6 @@ export function NavLinks({ links, className }: { links: NavLink[]; className?: s
         const active = isActive(pathname, link.href);
         return (
           <Link
-            prefetch={true}
             key={link.href}
             href={link.href}
             aria-current={active ? "page" : undefined}

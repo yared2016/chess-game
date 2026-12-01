@@ -32,10 +32,10 @@ import { getFunctionName } from "convex/server";
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: state.authenticated }),
-  useQuery: (queryKey: any, args: any) => {
+  useQuery: (queryKey: unknown, args: unknown) => {
     if (args === "skip" || queryKey === "skip") return undefined;
     try {
-      const name = getFunctionName(queryKey);
+      const name = getFunctionName(queryKey as Parameters<typeof getFunctionName>[0]);
       if (name === "discovery:searchPlayersPaginated") {
         const items = state.searchResults;
         return {
@@ -64,11 +64,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: any) => (open ? <div>{children}</div> : null),
-  DialogContent: ({ children }: any) => <div>{children}</div>,
-  DialogHeader: ({ children }: any) => <div>{children}</div>,
-  DialogTitle: ({ children }: any) => <h2>{children}</h2>,
-  DialogDescription: ({ children }: any) => <p>{children}</p>,
+  Dialog: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div>{children}</div> : null),
+  DialogContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children?: React.ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
 
 const { PlayerSearchHub } = await import("../player-search-hub");

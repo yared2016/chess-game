@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { FileUploader } from "./file-uploader";
+import { isFeatureEnabled } from "@/lib/feature-flags";
 import { cn } from "@/lib/ui";
 
 export type FeedbackCategory =
@@ -288,7 +289,10 @@ export function FeedbackForm({
   const generateUploadUrl = useMutation(api.feedback.generateUploadUrl);
   const submitFeedback = useMutation(api.feedback.submit);
 
-  const activeCategory = CATEGORIES.find((c) => c.id === category) ?? CATEGORIES[0];
+  const visibleCategories = CATEGORIES.filter(
+    (c) => c.id !== "tournaments" || isFeatureEnabled("tournaments"),
+  );
+  const activeCategory = visibleCategories.find((c) => c.id === category) ?? visibleCategories[0];
   const charCount = description.trim().length;
   const isDescriptionValid = charCount >= 10 && charCount <= 4000;
 
@@ -476,7 +480,7 @@ export function FeedbackForm({
             aria-label="Feedback category"
             className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5"
           >
-            {CATEGORIES.map((cat) => {
+            {visibleCategories.map((cat) => {
               const Icon = cat.icon;
               const isSelected = category === cat.id;
 

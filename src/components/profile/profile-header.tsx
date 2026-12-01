@@ -2,9 +2,10 @@
 
 import { usePreloadedQuery, type Preloaded, useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { formatDate, formatRating, formatPresenceLastSeen } from "@/lib/format";
-import { cn, initials } from "@/lib/ui";
+import { cn, initials, useNow } from "@/lib/ui";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -37,7 +38,7 @@ import {
 } from "lucide-react";
 
 export interface ProfileSummary {
-  _id?: any;
+  _id?: Id<"players">;
   username: string;
   displayName?: string;
   avatarUrl: string;
@@ -76,8 +77,9 @@ export function ProfileHeaderView({ profile }: { profile: ProfileSummary }) {
     api.presence.getPresence,
     profile._id ? { playerId: profile._id } : "skip"
   );
+  const now = useNow(30_000);
   const isOnline = isOwnProfile ? true : (presence?.isOnline ?? false);
-  const lastSeen = isOwnProfile ? Date.now() : (presence?.lastSeen ?? 0);
+  const lastSeen = isOwnProfile ? now : (presence?.lastSeen ?? 0);
 
   const friendshipStatus = useQuery(
     api.friends.isFriend,
@@ -113,7 +115,7 @@ export function ProfileHeaderView({ profile }: { profile: ProfileSummary }) {
       setIsSubmittingFriend(true);
       await unblockPlayer({ blockedId: profile._id });
       toast.success(`Unblocked ${profile.username}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to unblock player"));
     } finally {
       setIsSubmittingFriend(false);
@@ -149,7 +151,7 @@ export function ProfileHeaderView({ profile }: { profile: ProfileSummary }) {
           toast.info(`Removed ${profile.username} from friends`);
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to update friendship status"));
     } finally {
       setIsSubmittingFriend(false);
@@ -441,5 +443,5 @@ export function ProfileHeader({
 }) {
   const profile = usePreloadedQuery(preloaded);
   if (profile === null) return null;
-  return <ProfileHeaderView profile={profile as any} />;
+  return <ProfileHeaderView profile={profile} />;
 }

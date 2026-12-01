@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ComponentType } from "react";
 import { Award, CheckCircle2, Lock, ShieldCheck, Sparkles, Trophy, Zap, Swords, Bot, Coins } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -11,7 +11,7 @@ export interface Achievement {
   id: string;
   title: string;
   description: string;
-  icon: any;
+  icon: ComponentType<{ className?: string }>;
   isUnlocked: (p: ProfileSummary) => boolean;
   category: "rating" | "matches" | "special";
 }

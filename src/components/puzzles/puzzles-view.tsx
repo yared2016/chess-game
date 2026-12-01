@@ -41,6 +41,8 @@ import {
   Crosshair,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FeatureDisabledView } from "@/components/common/feature-disabled-view";
+import { isFeatureEnabled } from "@/lib/feature-flags";
 import { cn } from "@/lib/ui";
 
 interface DropdownOption {
@@ -240,17 +242,21 @@ function CustomSelect({
 }
 
 export function PuzzlesView() {
+  const puzzlesEnabled = isFeatureEnabled("puzzles");
   const [selectedTheme, setSelectedTheme] = useState<string>("all");
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>("all");
   const [activeTab, setActiveTab] = useState<"daily" | "trainer" | "catalog">("trainer");
   const [currentPuzzleIndex, setCurrentPuzzleIndex] = useState<number>(0);
-  const [isFlipped, setIsFlipped] = useState<boolean>(false);
+  const [flippedPuzzleId, setFlippedPuzzleId] = useState<string | null>(null);
 
   const boardView = useUiStore((s) => s.boardView);
   const setBoardView = useUiStore((s) => s.setBoardView);
 
   // Convex stats and mutations
-  const puzzleStats = useQuery(api.puzzles.getPlayerPuzzleStats);
+  const puzzleStats = useQuery(
+    api.puzzles.getPlayerPuzzleStats,
+    puzzlesEnabled ? {} : "skip",
+  );
   const recordAttemptMutation = useMutation(api.puzzles.recordAttempt);
 
   const daily = useMemo(() => getDailyPuzzle(), []);
@@ -380,13 +386,15 @@ export function PuzzlesView() {
   const bestStreak = puzzleStats?.bestStreak ?? 0;
   const playerRating = puzzleStats?.rating ?? 1200;
 
-  useEffect(() => {
-    setIsFlipped(false);
-  }, [activePuzzle.puzzleId]);
+  const isFlipped = flippedPuzzleId === activePuzzle.puzzleId;
 
   const effectiveOrientation: Colour = isFlipped
     ? (boardProps.orientation === "w" ? "b" : "w")
     : boardProps.orientation;
+
+  if (!puzzlesEnabled) {
+    return <FeatureDisabledView feature="puzzles" />;
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -601,7 +609,11 @@ export function PuzzlesView() {
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsFlipped((f) => !f)}
+                  onClick={() =>
+                    setFlippedPuzzleId((prev) =>
+                      prev === activePuzzle.puzzleId ? null : activePuzzle.puzzleId,
+                    )
+                  }
                   title="Flip Board Orientation"
                   className={cn(
                     "h-7 px-2.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer",

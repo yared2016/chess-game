@@ -29,7 +29,7 @@ test.describe("public routes", () => {
     await page.goto("/");
 
     await expect(
-      page.getByRole("heading", { level: 1, name: "Chess you can walk around." }),
+      page.getByRole("heading", { level: 1, name: "Play 3D chess you can walk around." }),
     ).toBeVisible();
 
     // The primary CTA is client-rendered from Clerk's `useAuth()` — a guest is sent
@@ -77,7 +77,9 @@ test.describe("public routes", () => {
     page,
   }) => {
     await page.goto("/leaderboard");
-    await expect(page.getByRole("heading", { level: 1, name: "Leaderboard" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /Grandmaster Leaderboard/i }),
+    ).toBeVisible();
 
     // UI_REDESIGN §6: the pools are tabs now, one panel each, so the state lives in
     // `aria-selected` on a `tab` rather than `aria-pressed` on a toggle button.
@@ -312,8 +314,22 @@ test.describe("public routes", () => {
     // `/pro` is public (PRO_TUTOR §7) and mounts Clerk's pricing table, so it belongs
     // in the standing sweep everywhere, deployed included.
     const routes = IS_LOCAL
-      ? ["/", "/leaderboard", "/pro", "/sign-in", "/dev/board3d", "/dev/game?scenario=ai-midgame", "/dev/ui-kit", "/dev/pages"]
-      : ["/leaderboard", "/pro", "/sign-in", "/"];
+      ? [
+          "/",
+          "/online-chess",
+          "/ai-chess",
+          "/ethiopia",
+          "/guides",
+          "/guides/how-to-play-chess-online",
+          "/legal",
+          "/leaderboard",
+          "/sign-in",
+          "/dev/board3d",
+          "/dev/game?scenario=ai-midgame",
+          "/dev/ui-kit",
+          "/dev/pages",
+        ]
+      : ["/leaderboard", "/online-chess", "/ai-chess", "/ethiopia", "/guides", "/legal", "/sign-in", "/"];
     for (const route of routes) {
       await page.goto(route);
       // Let hydration, Convex's websocket and Clerk's script settle before moving on.

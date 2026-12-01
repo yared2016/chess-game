@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { AuthCard } from "@/app/sign-in/auth-card";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Sign in" };
+export const metadata: Metadata = {
+  title: "Sign in",
+  robots: NOINDEX_ROBOTS,
+};
 
 /**
  * The optional catch-all is MANDATORY, not stylistic: in non-production

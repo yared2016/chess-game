@@ -140,7 +140,7 @@ export function useGameController(
   const resignGame = useMutation(api.games.resign);
   const offerDrawMutation = useMutation(api.games.offerDraw);
   const respondDrawMutation = useMutation(api.games.respondDraw);
-  const claimTimeoutMutation = useMutation((api as any).games.claimTimeout);
+  const claimTimeoutMutation = useMutation(api.games.claimTimeout);
 
   const [selectedSquare, setSelectedSquare] = useState<SquareId | null>(null);
   const [promotion, setPromotion] = useState<PromotionPrompt | null>(null);
@@ -258,13 +258,11 @@ export function useGameController(
     setPremoveSource(null);
   }, []);
 
-  // Clear any queued premove if game ends or user enters review
-  useEffect(() => {
-    if (!active || !isLive) {
-      setPremove(null);
-      setPremoveSource(null);
-    }
-  }, [active, isLive]);
+  // Clear any queued premove immediately if game ends or user enters review
+  if ((!active || !isLive) && (premove !== null || premoveSource !== null)) {
+    setPremove(null);
+    setPremoveSource(null);
+  }
 
   const interactive = (canMove || canPremove) && !pending && !flipping;
 
@@ -367,14 +365,14 @@ export function useGameController(
   }, []);
 
   // Execute premove instantly when player's turn arrives
+  const dispatchedPremoveRef = useRef<typeof premove>(null);
   useEffect(() => {
     if (!active || !isLive || seat === null || seat === "both") return;
     if (turn !== seat) return;
-    if (!premove) return;
+    if (!premove || dispatchedPremoveRef.current === premove) return;
 
     const queued = premove;
-    setPremove(null);
-    setPremoveSource(null);
+    dispatchedPremoveRef.current = queued;
 
     try {
       const chess = new Chess(fen);
@@ -383,18 +381,25 @@ export function useGameController(
         to: queued.to,
         promotion: queued.promotion ?? "q",
       });
-      if (valid) {
-        void run(() =>
-          makeMove({
-            gameId,
-            from: queued.from,
-            to: queued.to,
-            promotion: queued.promotion,
-          }),
-        );
-      }
+      queueMicrotask(() => {
+        setPremove(null);
+        setPremoveSource(null);
+        if (valid) {
+          void run(() =>
+            makeMove({
+              gameId,
+              from: queued.from,
+              to: queued.to,
+              promotion: queued.promotion,
+            }),
+          );
+        }
+      });
     } catch {
-      // Premove was illegal in the resulting board position; silently discard.
+      queueMicrotask(() => {
+        setPremove(null);
+        setPremoveSource(null);
+      });
     }
   }, [fen, turn, seat, isLive, active, premove, run, makeMove, gameId]);
 

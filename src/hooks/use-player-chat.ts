@@ -38,7 +38,7 @@ export function usePlayerChat(gameId: GameId, enabled: boolean): PlayerChatState
   }, [enabled, isAuthenticated, markRead, gameId]);
 
   return enabled ? {
-    messages: (messages ?? []) as any,
+    messages: (messages ?? []) as PlayerChatState["messages"],
     draft,
     sending,
     error,

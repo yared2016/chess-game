@@ -116,8 +116,8 @@ export function PlayerChat({
     return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
   };
 
-  const generateUploadUrl = useMutation(api.storage?.generateUploadUrl as any);
-  const getFileUrl = useMutation(api.storage?.getFileUrl as any);
+  const generateUploadUrl = useMutation(api.storage.generateUploadUrl);
+  const getFileUrl = useMutation(api.storage.getFileUrl);
 
   const latest = chat.messages.findLast((message) => !message.mine);
   const isLandscape = useIsLandscape();
@@ -170,8 +170,8 @@ export function PlayerChat({
         setReplyingTo(null);
         toast.success(isImage ? "Image sent in chat!" : "File sent in chat!");
       }
-    } catch (err: any) {
-      toast.error(err.message || "Failed to upload file");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload file");
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";

@@ -22,7 +22,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AuthActions, AuthNavLinks } from "@/components/nav/auth-nav";
+import { AuthActions, AuthNavLinks, HeaderAuthProvider } from "@/components/nav/auth-nav";
 import { ThemeToggle } from "@/components/nav/theme-toggle";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { cn, focusRing } from "@/lib/ui";
@@ -76,7 +76,6 @@ export function SiteHeader() {
     >
       <div className="mx-auto flex h-full w-full max-w-[75rem] items-center gap-2 px-4 sm:gap-4 sm:px-6">
         <Link
-          prefetch={true}
           href="/"
           aria-label="Abay Chess — Home"
           className={cn(
@@ -88,14 +87,16 @@ export function SiteHeader() {
           <BrandLogo variant="header" priority />
         </Link>
 
-        <div className="min-w-0 flex-1">
-          <AuthNavLinks />
-        </div>
+        <HeaderAuthProvider>
+          <div className="min-w-0 flex-1">
+            <AuthNavLinks />
+          </div>
 
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          <ThemeToggle />
-          <AuthActions />
-        </div>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <ThemeToggle />
+            <AuthActions />
+          </div>
+        </HeaderAuthProvider>
       </div>
     </header>
   );

@@ -87,10 +87,13 @@ export async function guardTutorRequest(request: Request): Promise<TutorGuardRes
   // learn the difference between "not signed in" and "that body is malformed".
   const { userId, has } = await auth();
   if (userId === null) return fail(401, "unauthorized");
+  const checkHas = has as
+    | ((params: { feature?: string; plan?: string }) => boolean)
+    | undefined;
   let hasAccess =
-    has({ feature: TUTOR_FEATURE }) ||
-    Boolean((has as any)({ plan: "pro" })) ||
-    Boolean((has as any)({ plan: "cplan_3J91JCm7kGNI2K1eTg64Iugeoad" }));
+    Boolean(checkHas?.({ feature: TUTOR_FEATURE })) ||
+    Boolean(checkHas?.({ plan: "pro" })) ||
+    Boolean(checkHas?.({ plan: "cplan_3J91JCm7kGNI2K1eTg64Iugeoad" }));
 
   if (!hasAccess) {
     const token = await getAuthToken();

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { FriendActionSheet } from "../friend-action-sheet";
 
 vi.mock("next/navigation", () => ({
@@ -9,8 +10,8 @@ vi.mock("next/navigation", () => ({
 
 describe("FriendActionSheet", () => {
   const dummyFriend = {
-    _id: "p1" as any,
-    friendshipId: "f1" as any,
+    _id: "p1" as Id<"players">,
+    friendshipId: "f1" as Id<"friendships">,
     username: "fikadu",
     rating: 1200,
     ratingHuman: 1200,

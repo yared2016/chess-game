@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
   Bell,
   Check,
@@ -14,17 +13,16 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Clock,
-  Sparkles,
   ExternalLink,
   Trash2,
   X,
   Wallet,
   Users,
-  Info,
-  ShieldCheck,
-  Filter,
+  Loader2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -37,10 +35,17 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/ui";
-import { toast } from "sonner";
-import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
+import { describeConvexError } from "@/lib/errors";
+import {
+  closedNotificationMessage,
+  formatNotificationCountdown,
+  getEffectiveNotificationState,
+  useNotificationClock,
+  type NotificationWithResolution,
+} from "@/lib/notifications-ui";
+import { cn } from "@/lib/ui";
 
 function formatFullTime(timestamp: number): string {
   const date = new Date(timestamp);
@@ -63,6 +68,27 @@ function formatFullTime(timestamp: number): string {
 
 function getNotificationVisuals(type: string) {
   switch (type) {
+    case "rematch_received":
+      return {
+        icon: Swords,
+        color: "text-primary",
+        bg: "bg-primary/10 border-primary/25",
+        badge: "Rematch Request",
+      };
+    case "rematch_accepted":
+      return {
+        icon: CheckCircle2,
+        color: "text-emerald-500",
+        bg: "bg-emerald-500/10 border-emerald-500/25",
+        badge: "Rematch Accepted",
+      };
+    case "rematch_declined":
+      return {
+        icon: XCircle,
+        color: "text-amber-500",
+        bg: "bg-amber-500/10 border-amber-500/25",
+        badge: "Rematch Declined",
+      };
     case "challenge_received":
       return {
         icon: Swords,
@@ -83,6 +109,13 @@ function getNotificationVisuals(type: string) {
         color: "text-amber-500",
         bg: "bg-amber-500/10 border-amber-500/25",
         badge: "Challenge Declined",
+      };
+    case "challenge_expired":
+      return {
+        icon: Clock,
+        color: "text-muted-foreground",
+        bg: "bg-muted/60 border-border",
+        badge: "Challenge Expired",
       };
     case "deposit_submitted":
     case "deposit_approved":
@@ -140,14 +173,13 @@ export function NotificationsView() {
 
   const [filter, setFilter] = useState<"all" | "unread" | "challenges" | "wallet" | "social">("all");
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const [busyId, setBusyId] = useState<Id<"notifications"> | null>(null);
 
-  const backendFilter =
-    filter === "wallet" ? "finance" : filter;
+  const backendFilter = filter === "wallet" ? "finance" : filter;
   const pagination = useCursorPagination(backendFilter);
 
-  // Queries (server-paginated, max 10 per page)
   const notificationsPage = useQuery(
-    (api as any).notifications?.getMyNotificationsPaginated,
+    api.notifications.getMyNotificationsPaginated,
     isAuthenticated
       ? {
           filter: backendFilter,
@@ -155,47 +187,52 @@ export function NotificationsView() {
           page: pagination.page,
           pageSize: 10,
         }
-      : "skip"
+      : "skip",
   );
   const notifications = notificationsPage?.items;
   const pageMeta = pagination.bindResult(notificationsPage);
   const unreadCount =
-    useQuery(
-      (api as any).notifications?.getUnreadCount,
-      isAuthenticated ? {} : "skip"
-    ) ?? 0;
+    useQuery(api.notifications.getUnreadCount, isAuthenticated ? {} : "skip") ?? 0;
 
-  // Mutations
-  const markAsRead = useMutation((api as any).notifications?.markAsRead);
-  const markAllAsRead = useMutation((api as any).notifications?.markAllAsRead);
-  const clearAllNotifications = useMutation((api as any).notifications?.clearAll);
-  const deleteNotification = useMutation((api as any).notifications?.deleteNotification);
+  const hasActiveCountdown = Boolean(
+    notifications?.some(
+      (n) => n.resolved?.status === "pending" && n.resolved.expiresAt != null,
+    ),
+  );
+  const nowMs = useNotificationClock(hasActiveCountdown);
 
-  // Server already returns filtered page (<= 10 rows)
-  const filteredNotifications = notifications ?? [];
+  const openNotification = useMutation(api.notifications.openNotification);
+  const respondChallenge = useMutation(api.notifications.respondToChallengeNotification);
+  const respondFriend = useMutation(api.notifications.respondToFriendNotification);
+  const markAsRead = useMutation(api.notifications.markAsRead);
+  const markAllAsRead = useMutation(api.notifications.markAllAsRead);
+  const clearAllNotifications = useMutation(api.notifications.clearAll);
+  const deleteNotification = useMutation(api.notifications.deleteNotification);
+
+  const filteredNotifications = useMemo(() => notifications ?? [], [notifications]);
 
   const challengesCount = useMemo(
     () =>
       notifications?.filter(
-        (n: any) => n.type?.startsWith("challenge_") || n.type === "rematch"
+        (n) => n.type?.startsWith("challenge_") || n.type?.startsWith("rematch_"),
       ).length ?? 0,
-    [notifications]
+    [notifications],
   );
 
   const walletCount = useMemo(
     () =>
       notifications?.filter(
-        (n: any) =>
+        (n) =>
           n.type?.startsWith("deposit_") ||
           n.type?.startsWith("withdrawal_") ||
-          n.type?.startsWith("chapa_")
+          n.type?.startsWith("chapa_"),
       ).length ?? 0,
-    [notifications]
+    [notifications],
   );
 
   const socialCount = useMemo(
-    () => notifications?.filter((n: any) => n.type?.startsWith("friend_")).length ?? 0,
-    [notifications]
+    () => notifications?.filter((n) => n.type?.startsWith("friend_")).length ?? 0,
+    [notifications],
   );
 
   const handleMarkAllRead = async () => {
@@ -217,16 +254,90 @@ export function NotificationsView() {
     }
   };
 
-  const handleNotificationClick = async (notif: any) => {
-    if (!notif.read) {
-      await markAsRead({ notificationId: notif._id }).catch(() => {});
+  const handleNotificationClick = async (notif: NotificationWithResolution) => {
+    if (busyId === notif._id) return;
+    const state = getEffectiveNotificationState(notif, nowMs);
+
+    if (
+      state.status === "expired" ||
+      state.status === "declined" ||
+      state.status === "cancelled" ||
+      state.status === "unavailable"
+    ) {
+      toast.info(closedNotificationMessage(state));
+      void openNotification({ notificationId: notif._id }).catch(() => {});
+      return;
     }
-    if (notif.link) {
-      router.push(notif.link);
+
+    setBusyId(notif._id);
+    try {
+      const res = await openNotification({ notificationId: notif._id });
+      if (res.outcome === "ready" && res.href) {
+        router.push(res.href);
+        return;
+      }
+      if (res.outcome === "game_finished" && res.href) {
+        if (res.message) toast.info(res.message);
+        router.push(res.href);
+        return;
+      }
+      if (res.message) {
+        toast.info(res.message);
+      }
+    } catch (err) {
+      toast.error(describeConvexError(err, "Unable to open notification."));
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handleToggleRead = async (e: React.MouseEvent, notif: any) => {
+  const handleChallengeDecision = async (
+    e: React.MouseEvent,
+    notif: NotificationWithResolution,
+    accept: boolean,
+  ) => {
+    e.stopPropagation();
+    if (busyId === notif._id) return;
+    setBusyId(notif._id);
+    try {
+      const res = await respondChallenge({ notificationId: notif._id, accept });
+      if ((res.outcome === "accepted" || res.outcome === "game_active") && res.gameId) {
+        toast.success(res.message);
+        router.push(`/game/${res.gameId}`);
+        return;
+      }
+      if (res.outcome === "game_finished" && res.gameId) {
+        toast.info(res.message);
+        router.push(`/game/${res.gameId}`);
+        return;
+      }
+      toast.info(res.message);
+    } catch (err) {
+      toast.error(describeConvexError(err, "Could not respond to invitation."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleFriendDecision = async (
+    e: React.MouseEvent,
+    notif: NotificationWithResolution,
+    accept: boolean,
+  ) => {
+    e.stopPropagation();
+    if (busyId === notif._id) return;
+    setBusyId(notif._id);
+    try {
+      const res = await respondFriend({ notificationId: notif._id, accept });
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(describeConvexError(err, "Could not respond to friend request."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleRead = async (e: React.MouseEvent, notif: NotificationWithResolution) => {
     e.stopPropagation();
     if (!notif.read) {
       await markAsRead({ notificationId: notif._id }).catch(() => {});
@@ -234,7 +345,7 @@ export function NotificationsView() {
     }
   };
 
-  const handleDeleteOne = async (e: React.MouseEvent, id: any) => {
+  const handleDeleteOne = async (e: React.MouseEvent, id: Id<"notifications">) => {
     e.stopPropagation();
     try {
       await deleteNotification({ notificationId: id });
@@ -319,9 +430,8 @@ export function NotificationsView() {
         </div>
       </div>
 
-      {/* 2-Tier Adaptive Filter System: Zero Horizontal Scroll */}
+      {/* 2-Tier Adaptive Filter System */}
       <div className="space-y-2">
-        {/* Tier 1: Read State Segmented Deck */}
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-muted/50 border border-border/70 shadow-xs">
           <button
             type="button"
@@ -330,13 +440,13 @@ export function NotificationsView() {
               "flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer",
               filter === "all"
                 ? "bg-card text-foreground shadow-xs border border-border/80"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/40",
             )}
           >
             <span>All Notifications</span>
             {notifications && (
               <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">
-                {notifications.length}
+                {notificationsPage?.totalCount ?? notifications.length}
               </span>
             )}
           </button>
@@ -348,7 +458,7 @@ export function NotificationsView() {
               "flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer",
               filter === "unread"
                 ? "bg-card text-foreground shadow-xs border border-border/80"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/40",
             )}
           >
             <span>Unread</span>
@@ -362,7 +472,6 @@ export function NotificationsView() {
           </button>
         </div>
 
-        {/* Tier 2: Category Filter Chips (Wrap cleanly on mobile with zero horizontal scroll) */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -371,7 +480,7 @@ export function NotificationsView() {
               "flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer",
               filter === "challenges"
                 ? "bg-primary/15 text-primary border-primary/40 shadow-xs ring-1 ring-primary/30"
-                : "bg-card/70 border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                : "bg-card/70 border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/40",
             )}
           >
             <Swords className="size-3.5 text-primary shrink-0" />
@@ -388,7 +497,7 @@ export function NotificationsView() {
               "flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer",
               filter === "wallet"
                 ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/40 shadow-xs ring-1 ring-emerald-500/30"
-                : "bg-card/70 border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                : "bg-card/70 border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/40",
             )}
           >
             <Wallet className="size-3.5 text-emerald-500 shrink-0" />
@@ -405,7 +514,7 @@ export function NotificationsView() {
               "flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer",
               filter === "social"
                 ? "bg-indigo-500/15 text-indigo-400 border-indigo-500/40 shadow-xs ring-1 ring-indigo-500/30"
-                : "bg-card/70 border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                : "bg-card/70 border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/40",
             )}
           >
             <Users className="size-3.5 text-indigo-400 shrink-0" />
@@ -449,42 +558,74 @@ export function NotificationsView() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredNotifications.map((notif: any) => {
+          {filteredNotifications.map((notif) => {
             const visuals = getNotificationVisuals(notif.type);
             const Icon = visuals.icon;
+            const state = getEffectiveNotificationState(notif, nowMs);
+            const isBusy = busyId === notif._id;
+            const isClosed =
+              state.status === "expired" ||
+              state.status === "declined" ||
+              state.status === "cancelled" ||
+              state.status === "unavailable";
 
             return (
               <div
                 key={notif._id}
                 onClick={() => handleNotificationClick(notif)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void handleNotificationClick(notif);
+                  }
+                }}
                 className={cn(
                   "group relative p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-start gap-4 shadow-xs",
                   notif.read
                     ? "bg-card/70 border-border/80 hover:border-primary/40 hover:bg-card"
-                    : "bg-card border-primary/40 shadow-sm ring-1 ring-primary/20 hover:border-primary"
+                    : "bg-card border-primary/40 shadow-sm ring-1 ring-primary/20 hover:border-primary",
+                  isClosed && "opacity-80",
                 )}
               >
-                {/* Visual Icon Badge */}
                 <div
                   className={cn(
                     "size-10 sm:size-11 rounded-2xl flex items-center justify-center border shrink-0",
                     visuals.bg,
-                    visuals.color
+                    visuals.color,
                   )}
                 >
-                  <Icon className="size-5" />
+                  {isBusy ? <Loader2 className="size-5 animate-spin" /> : <Icon className="size-5" />}
                 </div>
 
-                {/* Content Body (Full text, not truncated!) */}
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm sm:text-base font-black text-foreground">
                         {notif.title}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted/80 text-muted-foreground uppercase tracking-wider border border-border/60">
                         {visuals.badge}
                       </span>
+                      {state.status === "pending" && state.expiresAt != null && state.expiresAt > nowMs ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30">
+                          <Clock className="size-3" />
+                          {formatNotificationCountdown(state.expiresAt, nowMs)}
+                        </span>
+                      ) : isClosed ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                          {state.statusLabel}
+                        </span>
+                      ) : state.status === "game_active" ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+                          {state.statusLabel}
+                        </span>
+                      ) : state.status === "game_finished" ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                          {state.statusLabel}
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="flex items-center gap-2 text-xs text-muted-foreground shrink-0">
@@ -493,29 +634,76 @@ export function NotificationsView() {
                     </div>
                   </div>
 
-                  {/* Fully visible notification message */}
                   <p className="text-xs sm:text-sm text-foreground/90 leading-relaxed break-words whitespace-pre-line">
                     {notif.message}
                   </p>
 
-                  {/* Optional Action Link if provided */}
-                  {notif.link && (
+                  {state.status === "pending" && state.isIncomingChallenge ? (
+                    <div className="pt-2 flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={(e) => handleChallengeDecision(e, notif, true)}
+                        className="rounded-xl h-8 px-3 text-xs font-bold gap-1.5"
+                      >
+                        <Swords className="size-3.5" />
+                        Accept{state.stake && state.stake > 0 ? ` (${state.stake} ETB)` : ""}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={(e) => handleChallengeDecision(e, notif, false)}
+                        className="rounded-xl h-8 px-3 text-xs font-semibold"
+                      >
+                        Decline
+                      </Button>
+                    </div>
+                  ) : state.status === "pending" && state.isIncomingFriendRequest ? (
+                    <div className="pt-2 flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={(e) => handleFriendDecision(e, notif, true)}
+                        className="rounded-xl h-8 px-3 text-xs font-bold gap-1.5"
+                      >
+                        <Check className="size-3.5" />
+                        Accept Friend
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={(e) => handleFriendDecision(e, notif, false)}
+                        className="rounded-xl h-8 px-3 text-xs font-semibold"
+                      >
+                        Decline
+                      </Button>
+                    </div>
+                  ) : isClosed ? (
+                    <p className="pt-1 text-xs font-medium text-muted-foreground">
+                      {closedNotificationMessage(state)}
+                    </p>
+                  ) : state.href && state.ctaLabel ? (
                     <div className="pt-2 flex items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-primary group-hover:underline">
-                        <span>View Details</span>
+                        <span>{state.ctaLabel}</span>
                         <ExternalLink className="size-3" />
                       </span>
                     </div>
-                  )}
+                  ) : null}
                 </div>
 
-                {/* Action buttons on the right */}
                 <div className="flex sm:flex-col items-center gap-1 shrink-0 self-end sm:self-center">
                   {!notif.read && (
                     <button
                       type="button"
                       onClick={(e) => handleToggleRead(e, notif)}
-                      className="p-1.5 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                      className="p-1.5 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
                       title="Mark as read"
                       aria-label="Mark as read"
                     >
@@ -526,7 +714,7 @@ export function NotificationsView() {
                   <button
                     type="button"
                     onClick={(e) => handleDeleteOne(e, notif._id)}
-                    className="p-1.5 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    className="p-1.5 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
                     title="Delete notification"
                     aria-label="Delete notification"
                   >

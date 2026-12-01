@@ -20,6 +20,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { FriendActionSheet, type FriendActionTarget } from "@/components/friends/friend-action-sheet";
@@ -49,7 +50,7 @@ export function FriendsMenu() {
 
   // Search results for adding friends
   const searchResults = useQuery(
-    (api as any).challenges?.searchPlayers,
+    api.challenges.searchPlayers,
     open && activeTab === "add" && searchQuery.trim().length >= 2
       ? { query: searchQuery.trim() }
       : "skip"
@@ -101,19 +102,19 @@ export function FriendsMenu() {
   }, [open]);
 
   // Actions
-  const handleSendFriendRequest = async (toPlayerId: any, username: string) => {
+  const handleSendFriendRequest = async (toPlayerId: Id<"players">, username: string) => {
     try {
       setIsSubmitting(true);
       await sendRequest({ toPlayerId });
       toast.success(`Friend request sent to ${username}!`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to send friend request"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleRespond = async (friendshipId: any, accept: boolean, username: string) => {
+  const handleRespond = async (friendshipId: Id<"friendships">, accept: boolean, username: string) => {
     try {
       setIsSubmitting(true);
       await respond({ friendshipId, accept });
@@ -122,26 +123,26 @@ export function FriendsMenu() {
       } else {
         toast.info(`Declined friend request from ${username}`);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to respond to request"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleCancelRequest = async (friendshipId: any) => {
+  const handleCancelRequest = async (friendshipId: Id<"friendships">) => {
     try {
       setIsSubmitting(true);
       await cancelRequest({ friendshipId });
       toast.info("Friend request cancelled");
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to cancel request"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleRemoveFriend = async (friendshipId: any, username: string, friendPlayerId?: any) => {
+  const handleRemoveFriend = async (friendshipId: Id<"friendships"> | undefined, username: string, friendPlayerId?: Id<"players">) => {
     try {
       setIsSubmitting(true);
       await removeFriend({
@@ -150,7 +151,7 @@ export function FriendsMenu() {
       });
       setActiveActionFriend(null);
       toast.info(`Removed ${username} from friends`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Failed to remove friend:", err);
       toast.error(describeConvexError(err, "Failed to remove friend"));
     } finally {
@@ -158,13 +159,13 @@ export function FriendsMenu() {
     }
   };
 
-  const handleBlockPlayer = async (blockedId: any, username: string) => {
+  const handleBlockPlayer = async (blockedId: Id<"players">, username: string) => {
     try {
       setIsSubmitting(true);
       await blockPlayer({ blockedId });
       setActiveActionFriend(null);
       toast.info(`Blocked ${username}. They can no longer challenge you.`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Failed to block player:", err);
       toast.error(describeConvexError(err, "Failed to block player"));
     } finally {
@@ -172,12 +173,12 @@ export function FriendsMenu() {
     }
   };
 
-  const handleUnblockPlayer = async (blockedId: any, username: string) => {
+  const handleUnblockPlayer = async (blockedId: Id<"players">, username: string) => {
     try {
       setIsSubmitting(true);
       await unblockPlayer({ blockedId });
       toast.success(`Unblocked ${username}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Failed to unblock player:", err);
       toast.error(describeConvexError(err, "Failed to unblock player"));
     } finally {
@@ -589,7 +590,7 @@ export function FriendsMenu() {
                     No players found matching &quot;{searchQuery}&quot;.
                   </p>
                 ) : (
-                  searchResults.map((player: any) => {
+                  searchResults.map((player) => {
                     const isBlocked = blocks?.some((b) => b._id === player._id);
                     const isAlreadyFriend = friends?.some((f) => f._id === player._id);
                     const isPendingOutgoing = outgoingRequests?.some((r) => r._id === player._id);

@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { ProfileCompletionGate } from "@/components/auth/profile-completion-gate";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
+
+export const metadata: Metadata = {
+  robots: NOINDEX_ROBOTS,
+};
 
 /**
  * Second of the three FR-4 layers. `src/proxy.ts` already gates these prefixes,

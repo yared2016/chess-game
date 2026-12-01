@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { AuthCard } from "@/app/sign-in/auth-card";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Sign up" };
+export const metadata: Metadata = {
+  title: "Create account",
+  robots: NOINDEX_ROBOTS,
+};
 
 /**
  * The catch-all is required twice over (clerk-setup.md §8.1/§8.5): the dev-mode

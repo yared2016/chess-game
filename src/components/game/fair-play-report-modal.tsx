@@ -50,7 +50,7 @@ export function FairPlayReportModal({
         icon: "🛡️",
       });
       onClose();
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to submit report"));
     } finally {
       setIsSubmitting(false);

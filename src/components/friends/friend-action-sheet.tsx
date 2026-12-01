@@ -15,12 +15,13 @@ import {
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { cn, initials } from "@/lib/ui";
+import { cn, initials, useIsMounted } from "@/lib/ui";
 import { formatRating } from "@/lib/format";
+import type { Id } from "../../../convex/_generated/dataModel";
 
 export interface FriendActionTarget {
-  _id: string;
-  friendshipId?: string;
+  _id: Id<"players">;
+  friendshipId?: Id<"friendships">;
   username: string;
   avatarUrl?: string;
   rating?: number;
@@ -32,8 +33,8 @@ interface FriendActionSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChallenge: (username: string) => void;
-  onRemoveFriend: (friendshipId: any, username: string, playerId?: any) => Promise<void>;
-  onBlockPlayer: (blockedId: any, username: string) => Promise<void>;
+  onRemoveFriend: (friendshipId: Id<"friendships"> | undefined, username: string, playerId?: Id<"players">) => Promise<void>;
+  onBlockPlayer: (blockedId: Id<"players">, username: string) => Promise<void>;
   forceRenderInServer?: boolean;
 }
 
@@ -47,21 +48,20 @@ export function FriendActionSheet({
   forceRenderInServer = false,
 }: FriendActionSheetProps) {
   const router = useRouter();
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsMounted();
   const [mode, setMode] = useState<"actions" | "confirm-remove" | "confirm-block">("actions");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   // Reset to actions mode whenever dialog opens or friend changes
-  useEffect(() => {
+  const sheetSyncKey = open ? (friend?._id ?? "__open__") : "";
+  const [prevSheetSyncKey, setPrevSheetSyncKey] = useState(sheetSyncKey);
+  if (prevSheetSyncKey !== sheetSyncKey) {
+    setPrevSheetSyncKey(sheetSyncKey);
     if (open) {
       setMode("actions");
       setIsSubmitting(false);
     }
-  }, [open, friend?._id]);
+  }
 
   // Handle escape key
   useEffect(() => {

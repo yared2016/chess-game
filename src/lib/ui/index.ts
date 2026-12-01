@@ -5,3 +5,4 @@ export { DURATION, EASE_OUT_SOFT, HUD_IDLE_MS, STAGGER_MS, duration, stagger } f
 export { useReducedMotion } from "./use-reduced-motion";
 export { useReveal } from "./use-reveal";
 export type { UseRevealOptions, UseRevealResult } from "./use-reveal";
+export { useIsMounted, useNow } from "./use-client-clock";

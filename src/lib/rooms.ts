@@ -171,7 +171,7 @@ export const ROOMS: Record<Exclude<RoomPresetId, "custom">, RoomPreset> = {
     label: "Classic Study",
     description: "Walnut bookshelves, soft daylight, and a quiet seat at the table.",
     hdri: "/hdri/study.hdr", // polyhaven `combination_room`, CC0, Sergej Majboroda
-    backdrop: "/backdrops/study-library.png",
+    backdrop: "/backdrops/study-library.jpg",
     background: "hdri",
     lights: {
       key: { position: [4, 8, 5], intensity: 2.4, color: "#ffd9a8" },

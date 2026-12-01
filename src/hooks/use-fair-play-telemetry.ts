@@ -24,10 +24,21 @@ export function useFairPlayTelemetry({
   const recordTelemetry = useMutation(api.fairPlay.recordGameTelemetry);
 
   const blurCountRef = useRef<number>(0);
+  const lastBlurAtRef = useRef<number>(0);
   const turnStartTimeRef = useRef<number | null>(null);
   const moveTimesRef = useRef<number[]>([]);
   const prevMoveCountRef = useRef<number>(moveCount);
   const reportedRef = useRef<boolean>(false);
+
+  // Reset telemetry state cleanly whenever switching to a new game / rematch
+  useEffect(() => {
+    blurCountRef.current = 0;
+    lastBlurAtRef.current = 0;
+    turnStartTimeRef.current = null;
+    moveTimesRef.current = [];
+    prevMoveCountRef.current = moveCount;
+    reportedRef.current = false;
+  }, [gameId]);
 
   // Track turn start timestamp and move durations
   useEffect(() => {
@@ -36,7 +47,6 @@ export function useFairPlayTelemetry({
     if (isMyTurn) {
       turnStartTimeRef.current = Date.now();
     } else if (turnStartTimeRef.current !== null && moveCount > prevMoveCountRef.current) {
-      // Move was just made by me
       const durationMs = Date.now() - turnStartTimeRef.current;
       moveTimesRef.current.push(durationMs);
       turnStartTimeRef.current = null;
@@ -44,19 +54,25 @@ export function useFairPlayTelemetry({
     prevMoveCountRef.current = moveCount;
   }, [isMyTurn, isOnlineGame, moveCount]);
 
-  // Track window/tab blur specifically while it is the player's turn
+  // Track window/tab blur specifically while it is the player's turn (deduped across blur + visibilitychange)
   useEffect(() => {
     if (!isOnlineGame) return;
 
+    const recordBlur = () => {
+      if (!isMyTurn || isGameOver) return;
+      const now = Date.now();
+      if (now - lastBlurAtRef.current < 500) return;
+      lastBlurAtRef.current = now;
+      blurCountRef.current += 1;
+    };
+
     const handleBlur = () => {
-      if (isMyTurn && !isGameOver) {
-        blurCountRef.current += 1;
-      }
+      recordBlur();
     };
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden" && isMyTurn && !isGameOver) {
-        blurCountRef.current += 1;
+      if (document.visibilityState === "hidden") {
+        recordBlur();
       }
     };
 
@@ -69,23 +85,21 @@ export function useFairPlayTelemetry({
     };
   }, [isMyTurn, isOnlineGame, isGameOver]);
 
-  // Report telemetry on game completion
+  // Report telemetry once on game completion
   useEffect(() => {
     if (!isOnlineGame || !isGameOver || reportedRef.current) return;
 
     const times = moveTimesRef.current;
     const totalMoves = times.length;
 
-    // Calculate mean move time
     const avgMoveTimeMs =
       times.length > 0 ? times.reduce((a, b) => a + b, 0) / times.length : 3000;
 
-    // Calculate standard deviation / variance
     const variance =
       times.length > 1
         ? Math.sqrt(
             times.map((x) => Math.pow(x - avgMoveTimeMs, 2)).reduce((a, b) => a + b, 0) /
-              times.length
+              times.length,
           )
         : 2000;
 

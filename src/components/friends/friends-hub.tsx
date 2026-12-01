@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -47,7 +48,7 @@ export function FriendsHub() {
 
   // Convex queries
   const friendsPage = useQuery(
-    (api.friends as any).myFriendsPaginated,
+    api.friends.myFriendsPaginated,
     isAuthenticated
       ? {
           search: friendSearch.trim() || undefined,
@@ -62,7 +63,7 @@ export function FriendsHub() {
 
   // Search results for adding friends
   const searchResults = useQuery(
-    (api as any).challenges?.searchPlayers,
+    api.challenges.searchPlayers,
     activeTab === "add" && addSearchQuery.trim().length >= 2
       ? { query: addSearchQuery.trim() }
       : "skip"
@@ -81,47 +82,51 @@ export function FriendsHub() {
   const outgoingCount = outgoingRequests?.length ?? 0;
   const blockedCount = blocks?.length ?? 0;
 
-  const friends = friendsPage?.items as Array<any> | undefined;
+  const friends = friendsPage?.items;
   const friendsPageMeta = friendsPagination.bindResult(friendsPage);
   const filteredFriends = friends ?? [];
 
-  const handleAccept = async (friendshipId: any, username: string) => {
+  const handleAccept = async (friendshipId: Id<"friendships">, username: string) => {
     try {
       setIsSubmitting(true);
       await respond({ friendshipId, accept: true });
       toast.success(`You and ${username} are now friends!`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to accept request"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDecline = async (friendshipId: any) => {
+  const handleDecline = async (friendshipId: Id<"friendships">) => {
     try {
       setIsSubmitting(true);
       await respond({ friendshipId, accept: false });
       toast.info("Friend request declined");
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to decline request"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleCancelRequest = async (friendshipId: any) => {
+  const handleCancelRequest = async (friendshipId: Id<"friendships">) => {
     try {
       setIsSubmitting(true);
       await cancelRequest({ friendshipId });
       toast.info("Friend request cancelled");
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to cancel request"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleRemoveFriend = async (friendshipId: any, username: string, friendPlayerId?: any) => {
+  const handleRemoveFriend = async (
+    friendshipId: Id<"friendships"> | undefined,
+    username: string,
+    friendPlayerId?: Id<"players">
+  ) => {
     try {
       setIsSubmitting(true);
       await removeFriend({
@@ -129,43 +134,43 @@ export function FriendsHub() {
         playerId: friendPlayerId || undefined,
       });
       toast.info(`Removed ${username} from friends`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to remove friend"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleBlockPlayer = async (blockedId: any, username: string) => {
+  const handleBlockPlayer = async (blockedId: Id<"players">, username: string) => {
     try {
       setIsSubmitting(true);
       await blockPlayer({ blockedId });
       toast.info(`Blocked ${username}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to block player"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleUnblockPlayer = async (blockedId: any, username: string) => {
+  const handleUnblockPlayer = async (blockedId: Id<"players">, username: string) => {
     try {
       setIsSubmitting(true);
       await unblockPlayer({ blockedId });
       toast.success(`Unblocked ${username}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Failed to unblock player"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleSendFriendRequest = async (targetId: any, targetUsername: string) => {
+  const handleSendFriendRequest = async (targetId: Id<"players">, targetUsername: string) => {
     try {
       setIsSubmitting(true);
       await sendRequest({ toPlayerId: targetId });
       toast.success(`Friend request sent to ${targetUsername}!`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(describeConvexError(err, "Could not send friend request"));
     } finally {
       setIsSubmitting(false);
@@ -571,7 +576,7 @@ export function FriendsHub() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {searchResults.map((player: any) => (
+              {searchResults.map((player) => (
                 <div
                   key={player._id}
                   className="flex items-center justify-between p-3.5 rounded-2xl border border-border/80 bg-card shadow-xs"
@@ -587,7 +592,7 @@ export function FriendsHub() {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-black text-foreground truncate">{player.username}</p>
                       <p className="text-xs font-mono text-muted-foreground">
-                        {player.rating ? formatRating(player.rating) : "Unrated"} ELO
+                        {player.ratingHuman ? formatRating(player.ratingHuman) : "Unrated"} ELO
                       </p>
                     </div>
                   </Link>

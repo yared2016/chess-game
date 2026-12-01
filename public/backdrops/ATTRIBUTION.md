@@ -4,7 +4,7 @@ The visible background and the HDR lighting probe are deliberately separate.
 
 | Room | Visible surroundings | Lighting |
 | --- | --- | --- |
-| Study | `study-library.png`, generated architectural panorama, 1774×887. Original tool output; not labelled or upscaled as 4K. No additional floor plane. | `combination_room` by Sergej Majboroda, CC0 |
+| Study | `study-library.jpg`, generated architectural panorama, 1774×887 (JPEG-optimized from PNG). No additional floor plane. | `combination_room` by Sergej Majboroda, CC0 |
 | Space | Seamless procedural nebula and stars, rendered at the canvas resolution. | `qwantani_night_puresky` by Greg Zaal and Jarod Guest, CC0 |
 | Park | `park-8k.jpg`, original 8192×4096 tonemapped panorama. The projected ground uses this same sharp texture. | `meadow_2` by Sergej Majboroda, CC0 |
 | Neon Arcade | Procedural illuminated pavilion, with light strips that also work without post-processing. | `white_studio_06` by Grzegorz Wronkowski, CC0 |

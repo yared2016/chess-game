@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { CompleteProfileForm } from "@/components/auth/complete-profile-form";
 import { ProfileCompletionGate } from "@/components/auth/profile-completion-gate";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "Profile & Payout Settings · Abay Chess",
+  title: "Profile & Payout Settings",
   description: "Set up and manage your Abay Chess profile and withdrawal payout methods.",
+  robots: NOINDEX_ROBOTS,
 };
 
 export default function CompleteProfilePage() {

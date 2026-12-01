@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { UserButton, useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { NavLinks, NAV_LINKS, PUBLIC_NAV_LINKS } from "@/components/nav/nav-links";
@@ -24,7 +24,8 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
-import { cn, initials } from "@/lib/ui";
+import { cn, initials, useIsMounted } from "@/lib/ui";
+import { isFeatureEnabled } from "@/lib/feature-flags";
 import { BalancePill } from "@/components/wallet/balance-pill";
 import { NotificationsMenu } from "@/components/nav/notifications-menu";
 import { FriendsMenu } from "@/components/nav/friends-menu";
@@ -32,17 +33,46 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useTheme } from "next-themes";
 import { formatRating } from "@/lib/format";
 
-function useProfileHref() {
+interface HeaderAuthContextValue {
+  profileHref: string | null;
+  portalSession: ReturnType<typeof useQuery<typeof api.staff.getPortalSession>>;
+}
+
+const HeaderAuthContext = createContext<HeaderAuthContextValue | null>(null);
+
+/** Shares `players.me` and `staff.getPortalSession` once across SiteHeader slots. */
+export function HeaderAuthProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useConvexAuth();
   const me = useQuery(api.players.me, isAuthenticated ? {} : "skip");
-  return isAuthenticated && me ? `/profile/${encodeURIComponent(me.username)}` : null;
+  const portalSession = useQuery(api.staff.getPortalSession, isAuthenticated ? {} : "skip");
+  const profileHref = isAuthenticated && me ? `/profile/${encodeURIComponent(me.username)}` : null;
+
+  return (
+    <HeaderAuthContext.Provider value={{ profileHref, portalSession }}>
+      {children}
+    </HeaderAuthContext.Provider>
+  );
+}
+
+function useHeaderAuthState() {
+  const shared = useContext(HeaderAuthContext);
+  const { isAuthenticated } = useConvexAuth();
+  const shouldQuery = shared === null && isAuthenticated;
+  const me = useQuery(api.players.me, shouldQuery ? {} : "skip");
+  const portalSession = useQuery(api.staff.getPortalSession, shouldQuery ? {} : "skip");
+
+  if (shared !== null) {
+    return shared;
+  }
+  return {
+    profileHref: isAuthenticated && me ? `/profile/${encodeURIComponent(me.username)}` : null,
+    portalSession,
+  };
 }
 
 export function AuthNavLinks() {
   const { isLoaded, isSignedIn } = useAuth();
-  const { isAuthenticated } = useConvexAuth();
-  const profileHref = useProfileHref();
-  const portalSession = useQuery(api.staff.getPortalSession, isAuthenticated ? {} : "skip");
+  const { profileHref, portalSession } = useHeaderAuthState();
   const isStaffSession =
     portalSession?.role === "owner" || portalSession?.role === "staff_admin";
 
@@ -80,7 +110,7 @@ function MobileAccountMenu({
   const { openUserProfile, signOut } = useClerk();
   const { resolvedTheme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsMounted();
   const menuRef = useRef<HTMLDivElement>(null);
 
   const { isAuthenticated } = useConvexAuth();
@@ -91,13 +121,9 @@ function MobileAccountMenu({
   );
   const unreadCount =
     useQuery(
-      (api as any).notifications?.getUnreadCount,
+      api.notifications.getUnreadCount,
       isAuthenticated && open ? {} : "skip",
     ) ?? 0;
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -162,7 +188,6 @@ function MobileAccountMenu({
           {/* Quick Links */}
           <div className="space-y-1 [&_svg]:pointer-events-none">
             <Link
-              prefetch={true}
               href="/play"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-primary bg-primary/10 hover:bg-primary/15 transition-colors cursor-pointer"
@@ -176,7 +201,6 @@ function MobileAccountMenu({
 
             {profileHref && (
               <Link
-                prefetch={true}
                 href={profileHref}
                 onClick={handleNavClick}
                 className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -190,7 +214,6 @@ function MobileAccountMenu({
             )}
 
             <Link
-              prefetch={true}
               href="/friends"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -210,7 +233,6 @@ function MobileAccountMenu({
             </Link>
 
             <Link
-              prefetch={true}
               href="/notifications"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -229,34 +251,35 @@ function MobileAccountMenu({
               </div>
             </Link>
 
-            <Link
-              prefetch={true}
-              href="/puzzles"
-              onClick={handleNavClick}
-              className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Target className="size-4 text-amber-500" />
-                <span>Tactical Puzzles</span>
-              </div>
-              <ChevronRight className="size-3.5 text-muted-foreground" />
-            </Link>
+            {isFeatureEnabled("puzzles") && (
+              <Link
+                href="/puzzles"
+                onClick={handleNavClick}
+                className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Target className="size-4 text-amber-500" />
+                  <span>Tactical Puzzles</span>
+                </div>
+                <ChevronRight className="size-3.5 text-muted-foreground" />
+              </Link>
+            )}
+
+            {isFeatureEnabled("tournaments") && (
+              <Link
+                href="/tournaments"
+                onClick={handleNavClick}
+                className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Trophy className="size-4 text-indigo-500" />
+                  <span>Tournaments & Arenas</span>
+                </div>
+                <ChevronRight className="size-3.5 text-muted-foreground" />
+              </Link>
+            )}
 
             <Link
-              prefetch={true}
-              href="/tournaments"
-              onClick={handleNavClick}
-              className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Trophy className="size-4 text-indigo-500" />
-                <span>Tournaments & Arenas</span>
-              </div>
-              <ChevronRight className="size-3.5 text-muted-foreground" />
-            </Link>
-
-            <Link
-              prefetch={true}
               href="/leaderboard"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -269,7 +292,6 @@ function MobileAccountMenu({
             </Link>
 
             <Link
-              prefetch={true}
               href="/history"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -282,7 +304,6 @@ function MobileAccountMenu({
             </Link>
 
             <Link
-              prefetch={true}
               href="/wallet"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -295,7 +316,6 @@ function MobileAccountMenu({
             </Link>
 
             <Link
-              prefetch={true}
               href="/settings"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -308,7 +328,6 @@ function MobileAccountMenu({
             </Link>
 
             <Link
-              prefetch={true}
               href="/feedback"
               onClick={handleNavClick}
               className="flex items-center justify-between p-2 rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -383,9 +402,7 @@ function MobileAccountMenu({
 
 export function AuthActions() {
   const { isLoaded, isSignedIn } = useAuth();
-  const { isAuthenticated } = useConvexAuth();
-  const profileHref = useProfileHref();
-  const portalSession = useQuery(api.staff.getPortalSession, isAuthenticated ? {} : "skip");
+  const { profileHref, portalSession } = useHeaderAuthState();
   const isStaffSession =
     portalSession?.role === "owner" || portalSession?.role === "staff_admin";
 
@@ -458,24 +475,24 @@ export function HeroActions() {
   if (isSignedIn) {
     if (portalSession?.role === "owner") {
       return (
-        <Link prefetch={true} href="/owner" className={buttonVariants({ size: "lg" })}>
+        <Link href="/owner" className={buttonVariants({ size: "lg" })}>
           Open Owner Portal
         </Link>
       );
     }
     if (portalSession?.role === "staff_admin") {
       return (
-        <Link prefetch={true} href="/admin" className={buttonVariants({ size: "lg" })}>
+        <Link href="/admin" className={buttonVariants({ size: "lg" })}>
           Open Admin Console
         </Link>
       );
     }
     return (
       <>
-        <Link prefetch={true} href="/play" className={buttonVariants({ size: "lg" })}>
+        <Link href="/play" className={buttonVariants({ size: "lg" })}>
           Play now
         </Link>
-        <Link prefetch={true} href="/leaderboard" className={buttonVariants({ variant: "outline", size: "lg" })}>
+        <Link href="/leaderboard" className={buttonVariants({ variant: "outline", size: "lg" })}>
           Leaderboard
         </Link>
       </>

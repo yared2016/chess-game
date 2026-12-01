@@ -1,5 +1,6 @@
 "use client";
 
+import type { ComponentType } from "react";
 import { Clock, Zap, Flame, Shield, Infinity as InfinityIcon } from "lucide-react";
 import { cn } from "@/lib/ui";
 
@@ -8,7 +9,7 @@ export interface TimeControlOption {
   label: string;
   sublabel: string;
   category: "bullet" | "blitz" | "rapid" | "classical" | "unlimited";
-  icon: any;
+  icon: ComponentType<{ className?: string }>;
 }
 
 export const POPULAR_TIME_CONTROLS: TimeControlOption[] = [

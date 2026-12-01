@@ -20,7 +20,7 @@ import { Display, Section } from "@/components/ui-kit";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { clearTutorReturn, readTutorReturn, useTutorAccess } from "@/components/tutor/access";
 import { PRO_ETB_PRICE } from "@/lib/constants";
-import { cn, focusRing } from "@/lib/ui";
+import { cn, focusRing, useNow } from "@/lib/ui";
 import "./pro.css";
 
 /** Convex ids are opaque lowercase strings; anything else in storage is not a game. */
@@ -32,10 +32,11 @@ function EtbProCard() {
   const balance = useQuery(api.wallets.getBalance, isSignedIn ? {} : "skip");
   const me = useQuery(api.players.me, isSignedIn ? {} : "skip");
   const isAdmin = useQuery(api.admin.isAdmin, isSignedIn ? {} : "skip");
-  const buyPro = useMutation((api.wallets as any).buyProWithEtb);
+  const buyPro = useMutation(api.wallets.buyProWithEtb);
   const [loading, setLoading] = useState(false);
+  const now = useNow(60_000);
 
-  const isProSubscriber = Boolean(me?.proUntil && me.proUntil > Date.now());
+  const isProSubscriber = Boolean(me?.proUntil && me.proUntil > now);
   const hasActivePro = Boolean(isAdmin) || isProSubscriber;
   const formattedDate = isAdmin
     ? "Lifetime (Admin Privileges)"
@@ -52,8 +53,8 @@ function EtbProCard() {
     try {
       await buyPro({});
       toast.success("Pro membership activated for 30 days!");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to activate Pro membership.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to activate Pro membership.");
     } finally {
       setLoading(false);
     }
