@@ -51,3 +51,30 @@
 | Production Dependencies | `pnpm audit --prod` | **PASS** | `AUDIT_PROD_EXIT=0` (`No known vulnerabilities found`) |
 | All Dependencies | `pnpm audit` | **1 MODERATE (dev-only)** | Down from `90` (`4` crit/`26` high) to `1` moderate (`minimatch` in `eslint-config-next`) |
 | Playwright E2E (Chromium) | Targeted `e2e/public.spec.ts` + `e2e/pro.spec.ts` + `e2e/tutor.spec.ts` vs `next dev` | **4 PASSED / 15 FAILED** | `/play` bounce, `/dev/board3d` WebGL canvas, draw-offer focus layout, `ui-kit` passed; `/pro` returns intentional `404`, `/`, `/leaderboard`, and `/dev/game` Tutor/Exit specs reflect pre-existing starter copy/layout changes + cold dev compile timeouts (`37.6s`–`66s`); temporary `test-results`/`playwright-report` cleaned |
+
+
+---
+
+## Phase 4: Production Bug Fixes, Disabled Features, Stats Separation, Notification Overhaul & Performance — `[COMPLETE]`
+
+### Implemented Changes
+- [x] **Navigation & Production Proxy Loop Fix:** Fixed `x-middleware-rewrite` self-proxy infinite hang in `src/proxy.ts` (`normalizeMiddlewareResponse`), added `authStalled` recovery controls in `src/components/auth/profile-completion-gate.tsx`, added `src/lib/__tests__/proxy.test.ts` (`3` tests), and removed eager `prefetch={true}` storms across nav/table/profile components (`friends-menu.tsx`, `brand-logo.tsx`, `board-tile.tsx`, `leaderboard-table.tsx`, `game-history-view.tsx`, `recent-games-table.tsx`, `mode-picker.tsx`, `profile-dashboard.tsx`, `profile-header.tsx`, `nav-links.tsx`, `site-header.tsx`, `auth-nav.tsx`, `player-card.tsx`, `online-now-rail.tsx`).
+- [x] **Tournament & Puzzle Temporary Disable (`false` flags, preserved code & DB):** Configured `FEATURE_FLAGS = { tournaments: false, puzzles: false }` (`convex/lib/featureFlags.ts`), added `src/app/feature-paused/page.tsx` + `src/proxy.ts` internal rewrite returning `200 OK` `<FeatureDisabledView>` without auth/500 blockers, gated all 6 `convex/puzzles.ts` and 8 `convex/tournaments.ts` public operations with `assertFeatureEnabled`, and preserved schemas/source/rows.
+- [x] **Separated Homepage Game Stats:** Implemented `convex/lib/gameStats.ts`, O(1) `siteStats` schema + incremental maintenance (`convex/stats.ts`, `convex/games.ts`, `convex/challenges.ts`, `convex/queue.ts`), and updated `src/components/landing/landing-stats.tsx` to show separate **Real Money Games**, **Free Games**, and **AI Games** cards; pushed to `dev:fast-oyster-971` and ran `stats:rebuildLandingStats` -> `{ realMoneyGames: 58, freeGames: 15, aiGames: 54, localGames: 4, gamesPlayed: 131, unclassifiedGames: 0, excludedGames: 0, truncated: false }`.
+- [x] **Notifications, Expiry & Rematch Permanently Fixed:** Added server challenge/rematch expiration + atomic escrow refunds (`convex/lib/challengeLifecycle.ts`, `convex/challenges.ts`), expanded notification schemas/validators & `openNotification` / `respondToChallengeNotification` / `respondToFriendNotification` (`convex/notifications.ts`, `convex/friends.ts`, `convex/lib/notify.ts`), shared client state (`src/lib/notifications-ui.ts`), updated UI menus/dialogs (`notifications-menu.tsx`, `notifications-view.tsx`, `game-result-dialog.tsx`), and wallet transaction deep-linking (`wallet-view.tsx`).
+- [x] **Performance Optimization:** Deferred desktop 3D showcase loading (`src/components/landing/hero-board.tsx`), added showcase visibility pausing (`src/components/board3d/board-3d.tsx`), and decoupled hero room transitions via `useDeferredValue` (`src/components/landing/hero.tsx`).
+
+### Final Post-Edit Verification Results (Observed Dec 1, 2026)
+
+| Check | Command Run | Result | Observed Details |
+| :--- | :--- | :--- | :--- |
+| TypeScript Check | `.\node_modules\.bin\tsc.cmd --noEmit` | **PASS** | Exit `0` (`0` errors) |
+| ESLint Check | `pnpm run lint` | **PASS** | Exit `0` (`0` errors, `219` warnings) |
+| Unit & Backend Test Suite | `.\node_modules\.bin\vitest.cmd run` | **PASS** | `101` files passed, `1006` tests passed (`0` failed, `0` skipped, `105.87s`) |
+| Eve Production Build | `.\node_modules\.bin\eve.cmd build` | **PASS** | Exit `0` (`11.2 MB` Nitro server build in `.eve`/`.output`) |
+| Next.js Production Build | `.\node_modules\.bin\next.cmd build` | **PASS** | Exit `0` (`44/44` static/SSG pages + dynamic routes + `ƒ Proxy (Middleware)`) |
+| Desktop Browser (`next start`) | Headless Chromium `1280x800` via `verify_production.mjs` | **PASS** | `/` `LCP 724ms`, `CLS 0`, `maxLongTask 816ms`, `maxInp 904ms`, `backLatency 33ms`, `scrollWidth 1280/1280`; stats `58 / 15 / 54`; `/puzzles`, `/tournaments`, `/tournaments/test123` `200 OK` `"Temporarily Unavailable"`; `/play?mode=ai`, `/notifications`, `/wallet?tab=history` redirected cleanly to `/sign-in`; `0` console errors |
+| Android Mobile (`next start`) | Headless Chromium `Pixel 5` (`393x851`, touch/mobile) via `verify_production.mjs` | **PASS** | `LCP 4736ms` (cold), `CLS 0.0655`, `maxInp 456ms`, `roomClick 168ms`, `backLatency 30ms`, `scrollWidth 393/393`; stats `58 / 15 / 54`; disabled routes `231–901ms` (`200 OK`); protected routes `229–597ms` to `/sign-in`; `0` console errors |
+
+### Deployment Note (Production Convex Cloud)
+- Convex functions, schema (`siteStats`, `challenges.expiresAt`, notification fields/indexes), and `stats:rebuildLandingStats` are deployed and rebuilt on dev deployment `dev:fast-oyster-971`. Before promoting to a separate production Convex deployment, run `npx convex deploy` followed by `npx convex run stats:rebuildLandingStats` on the target production deployment.

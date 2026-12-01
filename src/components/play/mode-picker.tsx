@@ -302,7 +302,6 @@ export function ModePicker() {
           <div className="flex flex-col gap-2">
             {isFeatureEnabled("puzzles") && (
               <Link
-                prefetch={true}
                 href="/puzzles"
                 className={cn(buttonVariants({ variant: "outline" }), "w-full flex items-center justify-center gap-2 text-xs font-bold")}
               >
@@ -312,7 +311,6 @@ export function ModePicker() {
             )}
             {isFeatureEnabled("tournaments") && (
               <Link
-                prefetch={true}
                 href="/tournaments"
                 className={cn(buttonVariants({ variant: "outline" }), "w-full flex items-center justify-center gap-2 text-xs font-bold")}
               >

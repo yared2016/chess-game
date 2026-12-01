@@ -108,7 +108,7 @@ export function LeaderboardBody({
             Play a rated online match or challenge the computer engine to claim your spot on the grandmaster leaderboard.
           </p>
         </div>
-        <Link prefetch={true} href="/play" className="inline-block pt-1">
+        <Link href="/play" className="inline-block pt-1">
           <Button size="sm" className="rounded-xl font-bold gap-2">
             <Swords className="size-4" />
             <span>Play a Rated Match</span>
@@ -170,7 +170,7 @@ export function LeaderboardBody({
             renderName={(entry) =>
               isAuthenticated ? (
                 <Link
-                  prefetch={true}
+                  prefetch={false}
                   href={profileHref(entry.name)}
                   className={cn("rounded-sm hover:text-primary transition-colors", focusRing)}
                 >

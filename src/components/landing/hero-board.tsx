@@ -48,6 +48,8 @@ export function HeroBoard(props: HeroBoardProps) {
   // preventing heavy Three.js/shader startup from blocking homepage navigation and controls.
   useEffect(() => {
     if (isMobile) return;
+    const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (nav.connection?.saveData) return;
 
     const triggerUpgrade = () => {
       if (useUiStore.getState().webglAvailable === null) {
@@ -57,10 +59,10 @@ export function HeroBoard(props: HeroBoardProps) {
     };
 
     if (typeof window.requestIdleCallback === "function") {
-      const idleId = window.requestIdleCallback(triggerUpgrade, { timeout: 1500 });
+      const idleId = window.requestIdleCallback(triggerUpgrade, { timeout: 2200 });
       return () => window.cancelIdleCallback(idleId);
     }
-    const timer = globalThis.setTimeout(triggerUpgrade, 1100);
+    const timer = globalThis.setTimeout(triggerUpgrade, 1800);
     return () => globalThis.clearTimeout(timer);
   }, [isMobile]);
 

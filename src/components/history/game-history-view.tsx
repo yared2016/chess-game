@@ -282,7 +282,6 @@ export function GameHistoryView() {
           </div>
 
           <Link
-            prefetch={true}
             href="/play"
             className="inline-flex h-11 sm:h-12 w-full sm:w-auto items-center justify-center gap-2.5 rounded-2xl bg-primary text-primary-foreground px-5 text-sm font-bold shadow-md hover:bg-primary/90 hover:shadow-primary/25 active:scale-[0.98] transition-all shrink-0"
           >

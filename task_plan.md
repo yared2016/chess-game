@@ -61,3 +61,23 @@
 1. **Stage & Commit Working Tree Changes:** Commit audited changes logically on `main`.
 2. **Production Deployment & Env Verification (`abaychess.com` + Convex Cloud):** Configure/verify `VERIFY_ET_WEBHOOK_SECRET`, `ENFORCE_RECEIVER_MATCH` (unset or `true`), `NOTIFICATION_SECRET`, `EVE_SERVER_SECRET`, `CLERK_JWT_ISSUER_DOMAIN`, `OWNER_CLERK_ID` / `ADMIN_CLERK_ID`, live `staffAccounts` records, and execute `convex deploy` + `stats:rebuildLandingStats`.
 3. **E2E Spec Alignment (`Optional Test Maintenance`):** Update pre-existing Castle starter E2E specs (`e2e/public.spec.ts`, `e2e/pro.spec.ts`, `e2e/tutor.spec.ts`) if `/pro` remains retired (`notFound()`) and Tutor UI stays detached from `/dev/game`.
+
+
+---
+
+## 5. Phase P4 — Navigation, Proxy, Disabled Features, Separated Stats, Notifications & Performance `[DONE]`
+
+1. **Navigation, Proxy Self-Rewrite Loop & Auth Gate Recovery (`PART 2`):**
+   - Identified and permanently eliminated `@clerk/nextjs@7.10.11` + Next.js 16.4.6 `next start` infinite self-proxy hang caused by cross-origin mismatch between `x-middleware-rewrite` (`localhost`) and `initUrl` (`127.0.0.1` / loopback / reverse-proxy host) in `src/proxy.ts` (`normalizeMiddlewareResponse`).
+   - Added 6-second `authStalled` recovery UI (`Reload page`, `Sign in again`, `Return Home`) in `src/components/auth/profile-completion-gate.tsx`.
+   - Removed eager `prefetch={true}` storms across navigation links, tables, lists, and popovers (`nav-links.tsx`, `site-header.tsx`, `auth-nav.tsx`, `friends-menu.tsx`, `brand-logo.tsx`, `board-tile.tsx`, `leaderboard-table.tsx`, `game-history-view.tsx`, `recent-games-table.tsx`, `player-card.tsx`, `online-now-rail.tsx`, `mode-picker.tsx`, `profile-dashboard.tsx`, `profile-header.tsx`).
+2. **Temporary Feature Disabling Without Code or Data Deletion (`PART 3`):**
+   - Kept `FEATURE_FLAGS = { tournaments: false, puzzles: false }` in `convex/lib/featureFlags.ts` (`isFeatureEnabled`, `assertFeatureEnabled`), hiding entry points across UI menus/shortcuts and blocking backend `convex/puzzles.ts` (6 endpoints) and `convex/tournaments.ts` (8 endpoints) with `"feature-disabled"` while preserving schemas, views, and existing records.
+   - Added public `noindex` `/feature-paused` route (`src/app/feature-paused/page.tsx`) and internal rewrite in `src/proxy.ts` for disabled `/puzzles(.*)` and `/tournaments(.*)` direct requests so visitors see `<FeatureDisabledView>` (`200 OK`) immediately instead of `/sign-in` bounces or `500` `clerkMiddleware` errors from `(protected)/layout.tsx`.
+3. **Separated Homepage Statistics (`PART 4`):**
+   - Implemented mutually exclusive classification in `convex/lib/gameStats.ts` (`classifyGameCategory`, `aggregateGameCategories`, `applyGameCategory`) and O(1) `siteStats` tracking in `convex/stats.ts` + creation mutations (`convex/games.ts`, `convex/challenges.ts`, `convex/queue.ts`).
+   - Updated `src/components/landing/landing-stats.tsx` to display **Real Money Games**, **Free Games**, and **AI Games** cards with live match reconciliation.
+4. **Notification, Expiry, Rematch & Deep-Link Overhaul (`PART 5`):**
+   - Added server-enforced challenge/rematch expiration (`challenges.expiresAt`, `convex/lib/challengeLifecycle.ts`), atomic stake refunds on expiration, idempotent rematch creation in `convex/challenges.ts`, expanded notification metadata & bounded queries in `convex/notifications.ts`, live client state resolution (`src/lib/notifications-ui.ts`), interactive notifications UI (`notifications-menu.tsx`, `notifications-view.tsx`, `game-result-dialog.tsx`), and wallet transaction deep-linking (`wallet-view.tsx`).
+5. **Performance & Responsiveness Optimization (`PART 6`):**
+   - Deferred desktop hero 3D WebGL probe and `<Board3DLoader>` initialization (`2200ms` idle callback / `1800ms` timer + `saveData` guard in `hero-board.tsx`), added tab-visibility canvas pausing in `board-3d.tsx`, and decoupled hero room selection (`value`) from 3D showcase rendering (`useDeferredValue` in `hero.tsx`).

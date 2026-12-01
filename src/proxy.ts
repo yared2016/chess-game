@@ -36,11 +36,14 @@ function withNoIndexHeader(response: NextResponse): NextResponse {
   return response;
 }
 
-function isDisabledFeatureRequest(req: NextRequest): boolean {
-  return (
-    (isPuzzlesRoute(req) && !isFeatureEnabled("puzzles")) ||
-    (isTournamentsRoute(req) && !isFeatureEnabled("tournaments"))
-  );
+function getDisabledFeature(req: NextRequest): FeatureFlagKey | null {
+  if (isPuzzlesRoute(req) && !isFeatureEnabled("puzzles")) {
+    return "puzzles";
+  }
+  if (isTournamentsRoute(req) && !isFeatureEnabled("tournaments")) {
+    return "tournaments";
+  }
+  return null;
 }
 
 /**
@@ -86,7 +89,7 @@ const clerkProxy = clerkMiddleware(async (auth, req) => {
 
   // Disabled feature routes render their temporary-unavailability view without auth/data blocking,
   // but must never be indexed by search engines.
-  if (isDisabledFeatureRequest(req)) {
+  if (getDisabledFeature(req)) {
     return withNoIndexHeader(NextResponse.next());
   }
 
@@ -117,6 +120,23 @@ const clerkProxy = clerkMiddleware(async (auth, req) => {
 });
 
 export async function proxy(req: NextRequest, event: NextFetchEvent) {
+  const disabledFeature = getDisabledFeature(req);
+  if (disabledFeature) {
+    const proto =
+      req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+      req.nextUrl.protocol.replace(":", "") ||
+      "http";
+    const host =
+      req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+      req.headers.get("host");
+    const baseUrl = host ? `${proto}://${host}` : req.nextUrl.origin;
+    const rewriteUrl = new URL("/feature-paused", baseUrl);
+    rewriteUrl.searchParams.set("feature", disabledFeature);
+    return withNoIndexHeader(NextResponse.rewrite(rewriteUrl));
+  }
+  if (req.nextUrl.pathname === "/feature-paused") {
+    return withNoIndexHeader(NextResponse.next());
+  }
   const response = await clerkProxy(req, event);
   if (response instanceof Response) {
     return normalizeMiddlewareResponse(req, response);
