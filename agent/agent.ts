@@ -19,9 +19,9 @@ export default defineAgent({
   // `defaultTools?: boolean` in shared/agent-definition.d.ts).
   defaultTools: false,
   limits: {
-    maxOutputTokensPerSession: 40_000,
-    maxTokenCostUsdPerSession: 0.5,
     sessionTimeoutMs: 7 * 24 * 60 * 60 * 1000,
+    sessionUsage: ({ window }) =>
+      window.outputTokens >= 40_000 || (window.costUsd ?? 0) >= 0.5,
   },
-  compaction: { thresholdPercent: 0.75 },
+  compaction: { threshold: 0.75 },
 });

@@ -13,7 +13,7 @@
 //   * the 10 s budget is the caller's job: arm the AbortController BEFORE awaiting
 //     `send()`, then `session.cancel()` so the session is clean for the next turn.
 import { Client, ClientError } from "eve/client";
-import type { MessageResponse, MessageStreamEvent, SendTurnOptions } from "eve/client";
+import type { SendTurnOptions } from "eve/client";
 import { generateText, Output } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import type { z } from "zod";
@@ -107,7 +107,7 @@ function protectionBypassHeaders(): Record<string, string> {
 
 function eveClient(host: string): Client {
   return new Client({
-    host,
+    baseUrl: host,
     auth: {
       basic: {
         username: EVE_BASIC_USERNAME,
@@ -164,36 +164,34 @@ export async function runAgentTurn<T>(
       }
       const reuse = attempt === 0 ? sessionId : undefined;
       try {
-        let response: MessageResponse<T>;
-        if (reuse !== undefined) {
-          // `attach(id)` alone starts the response stream at index 0, so
-          // `result()` stops at the FIRST turn boundary in the session and hands
-          // back the PREVIOUS turn's result (measured: 13 ms, identical payload).
-          // Attach at the current tail + 1 so the stream begins with our own turn.
-          const tail = await readTailIndex(client, reuse, controller.signal);
-          if (tail.kind === "gone") {
-            // The session really is not there any more — a fresh one is correct.
-            sessionId = undefined;
-            failure = "session-restarted";
-            continue;
+        const sendOrCreate = async () => {
+          if (reuse !== undefined) {
+            // `attach(id)` alone starts the response stream at index 0; attach at the
+            // current tail + 1 so any follow-up inspection matches this turn.
+            const tail = await readTailIndex(client, reuse, controller.signal);
+            if (tail.kind === "gone") {
+              // The session really is not there any more — a fresh one is correct.
+              sessionId = undefined;
+              failure = "session-restarted";
+              return null;
+            }
+            if (tail.kind === "unavailable") {
+              // Transport/auth failure, not a missing session: KEEP the stored id
+              // (a new session per hiccup would reset the persona every ply, FR-37)
+              // and let this one turn fall back to the Stockfish candidates.
+              failure = tail.status === null ? "session-index-unavailable" : `eve-${tail.status}`;
+              unreachable = tail.status === null || isUnreachableStatus(tail.status);
+              return "break" as const;
+            }
+            return await client.sessions
+              .attach(reuse, { streamIndex: tail.index + 1 })
+              .send<T>(input.message, {
+                clientContext,
+                outputSchema: schema,
+                signal: controller.signal,
+                headers: { "x-chess-user": input.userKey },
+              });
           }
-          if (tail.kind === "unavailable") {
-            // Transport/auth failure, not a missing session: KEEP the stored id
-            // (a new session per hiccup would reset the persona every ply, FR-37)
-            // and let this one turn fall back to the Stockfish candidates.
-            failure = tail.status === null ? "session-index-unavailable" : `eve-${tail.status}`;
-            unreachable = tail.status === null || isUnreachableStatus(tail.status);
-            break;
-          }
-          response = await client.sessions
-            .attach(reuse, { streamIndex: tail.index + 1 })
-            .send<T>(input.message, {
-              clientContext,
-              outputSchema: schema,
-              signal: controller.signal,
-              headers: { "x-chess-user": input.userKey },
-            });
-        } else {
           const created = await client.sessions.create<T>({
             message: input.message,
             clientContext,
@@ -201,25 +199,26 @@ export async function runAgentTurn<T>(
             signal: controller.signal,
             headers: { "x-chess-user": input.userKey },
           });
-          response = created.response;
-        }
-        sessionId = response.sessionId;
+          return created.delivery;
+        };
 
-        const result = await response.result();
-        if (!isOwnTurn(result.events)) {
-          // Belt and braces for the cursor problem above: without a `turn.started`
-          // this aggregate belongs to an older turn and must never be applied.
-          sessionId = undefined;
-          failure = "stale-stream";
-          continue;
-        }
+        const delivery = await sendOrCreate();
+        if (delivery === null) continue;
+        if (delivery === "break") break;
+        sessionId = delivery.sessionId;
+
+        const result = await delivery.result({ signal: controller.signal });
         const parsed = schema.safeParse(result.data);
         if (parsed.success) {
           return { data: parsed.data, sessionId, failure: null, unreachable: false };
         }
-        // A.5: the schema is a prompt hint. `status` is "waiting" either way, so
-        // the only reliable signals are `data` and the failure events.
-        failure = schemaFailureCode(result.events);
+        // A.5: the schema is a prompt hint. Surface structured error codes cleanly.
+        failure =
+          result.status === "failed"
+            ? result.error.code
+            : result.outcome === "refused" || result.outcome === "ignored"
+              ? result.outcome
+              : "invalid-shape";
         break;
       } catch (error) {
         if (controller.signal.aborted) {
@@ -349,20 +348,12 @@ const EVE_STREAM_TAIL_INDEX_HEADER = "x-eve-stream-tail-index";
 const EVE_SESSION_STREAM_PATH = (sessionId: string) =>
   `/eve/v1/session/${encodeURIComponent(sessionId)}/stream`;
 
-/** True when the aggregated events contain a turn we ourselves started. */
-function isOwnTurn(events: readonly MessageStreamEvent[]): boolean {
-  return events.some((event) => event.type === "turn.started" || event.type === "session.started");
-}
-
 function isStaleSession(error: ClientError): boolean {
-  return error.code === "session_not_active" || error.status === 404 || error.status === 409;
-}
-
-function schemaFailureCode(events: readonly MessageStreamEvent[]): string {
-  for (const event of events) {
-    if (event.type === "step.failed" || event.type === "turn.failed" || event.type === "session.failed") {
-      return event.data.code;
-    }
-  }
-  return "invalid-shape";
+  return (
+    error.code === "session_not_active" ||
+    error.code === "session_expired" ||
+    error.code === "session_stranded" ||
+    error.status === 404 ||
+    error.status === 409
+  );
 }
