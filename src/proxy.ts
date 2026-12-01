@@ -1,7 +1,7 @@
 // src/proxy.ts — Clerk route protection (separated Player, Admin, Owner portals)
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
-import { isFeatureEnabled } from "@/lib/feature-flags";
+import { isFeatureEnabled, type FeatureFlagKey } from "@/lib/feature-flags";
 import { SITE_URL } from "@/lib/seo";
 
 const isAdminSignInRoute = createRouteMatcher(["/admin/sign-in(.*)"]);
@@ -125,9 +125,6 @@ export async function proxy(req: NextRequest, event: NextFetchEvent) {
     destination.pathname = `/${req.nextUrl.pathname.replace(/^\/+/, "")}`;
     destination.search = req.nextUrl.search;
     return NextResponse.redirect(destination, 308);
-  }
-  if (isDisabledFeatureRequest(req)) {
-    return withNoIndexHeader(NextResponse.next());
   }
   const response = await clerkProxy(req, event);
   if (response instanceof Response) {
